@@ -1,0 +1,21 @@
+import Link from "next/link";
+
+import { buttonVariants } from "@/components/ui/button";
+
+export default function NotFound() {
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center gap-5 px-4 py-32 text-center">
+      <p className="eyebrow text-muted-foreground">404</p>
+      <h1 className="font-display text-3xl font-semibold">
+        This trail does not exist
+      </h1>
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        The page you were looking for has moved or never existed. The catalogue
+        is still where you left it.
+      </p>
+      <Link href="/shop" className={buttonVariants({ className: "h-11 px-5" })}>
+        Back to the shop
+      </Link>
+    </div>
+  );
+}

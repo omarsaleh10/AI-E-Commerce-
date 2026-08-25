@@ -1,0 +1,236 @@
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { ArrowUp, Loader2, Search, SlidersHorizontal } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+
+import { ProductCarousel } from "@/components/chat/product-carousel";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { type ChatMessage } from "@/lib/ai/schemas";
+import { serializeFilters } from "@/lib/filter-params";
+import { describeFilters } from "@/lib/format";
+
+// Created once at module scope: a new transport on every render would reset the
+// chat's in-flight request.
+const transport = new DefaultChatTransport<ChatMessage>({ api: "/api/chat" });
+
+const SUGGESTIONS = [
+  "Show me red jackets under $100",
+  "Something warm for an alpine start",
+  "I need shoes for wet, technical trails",
+  "What should I pack for a rainy week?",
+] as const;
+
+export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
+  const [input, setInput] = useState("");
+  const { messages, sendMessage, status, error } = useChat<ChatMessage>({
+    transport,
+  });
+
+  const router = useRouter();
+  const appliedToolCalls = useRef<Set<string>>(new Set());
+  const bottomAnchor = useRef<HTMLDivElement | null>(null);
+
+  const busy = status === "submitted" || status === "streaming";
+
+  useEffect(() => {
+    for (const message of messages) {
+      for (const part of message.parts) {
+        if (part.type !== "tool-update_filters") continue;
+        if (part.state !== "output-available") continue;
+        // Tool results replay on every render, so apply each one once.
+        if (appliedToolCalls.current.has(part.toolCallId)) continue;
+
+        appliedToolCalls.current.add(part.toolCallId);
+
+        const { category, color, minPrice, maxPrice } = part.output.filters;
+        // Always land on /shop: the assistant can be opened from any page, and
+        // filters only mean something against the full grid.
+        router.push(
+          serializeFilters("/shop", { category, color, minPrice, maxPrice }),
+        );
+        onNavigate?.();
+      }
+    }
+  }, [messages, router, onNavigate]);
+
+  useEffect(() => {
+    bottomAnchor.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
+
+  function submit(text: string): void {
+    const trimmed = text.trim();
+    if (trimmed.length === 0 || busy) return;
+
+    setInput("");
+    void sendMessage({ text: trimmed });
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="flex flex-col gap-5 p-4">
+          {messages.length === 0 && (
+            <div className="space-y-4">
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Describe what you need in your own words. The assistant searches
+                the catalogue by meaning, not keywords, and can filter the shop
+                for you.
+              </p>
+              <ul className="flex flex-col gap-2">
+                {SUGGESTIONS.map((suggestion) => (
+                  <li key={suggestion}>
+                    <button
+                      type="button"
+                      onClick={() => submit(suggestion)}
+                      className="w-full rounded-xl border bg-card px-3.5 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted hover:text-foreground"
+                    >
+                      {suggestion}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {messages.map((message) => (
+            <div key={message.id} className="flex flex-col gap-2.5">
+              {message.parts.map((part, index) => {
+                const key = `${message.id}-${String(index)}`;
+
+                if (part.type === "text") {
+                  return (
+                    <p
+                      key={key}
+                      className={
+                        message.role === "user"
+                          ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm text-primary-foreground"
+                          : "text-sm leading-relaxed whitespace-pre-wrap"
+                      }
+                    >
+                      {part.text}
+                    </p>
+                  );
+                }
+
+                if (part.type === "tool-search_products") {
+                  if (part.state === "output-error") {
+                    return (
+                      <p key={key} className="text-xs text-destructive">
+                        Search failed: {part.errorText}
+                      </p>
+                    );
+                  }
+
+                  if (part.state !== "output-available") {
+                    return (
+                      <p
+                        key={key}
+                        className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                      >
+                        <Loader2 className="size-3 animate-spin" />
+                        Searching the catalogue…
+                      </p>
+                    );
+                  }
+
+                  return (
+                    <div key={key} className="flex flex-col gap-2">
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Search className="size-3" />
+                        {`${part.output.products.length === 1 ? "1 match" : `${String(part.output.products.length)} matches`} for “${part.output.query}”`}
+                      </p>
+                      <ProductCarousel
+                        products={part.output.products}
+                        onSelect={onNavigate}
+                      />
+                    </div>
+                  );
+                }
+
+                if (part.type === "tool-update_filters") {
+                  if (part.state !== "output-available") return null;
+
+                  const chips = describeFilters(part.output.filters);
+
+                  return (
+                    <div
+                      key={key}
+                      className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+                    >
+                      <SlidersHorizontal className="size-3" />
+                      <span>Shop filtered to</span>
+                      {chips.length === 0 ? (
+                        <Badge variant="outline">everything</Badge>
+                      ) : (
+                        chips.map((chip) => (
+                          <Badge
+                            key={chip}
+                            variant="secondary"
+                            className="capitalize"
+                          >
+                            {chip}
+                          </Badge>
+                        ))
+                      )}
+                      <span>({part.output.matched})</span>
+                    </div>
+                  );
+                }
+
+                return null;
+              })}
+            </div>
+          ))}
+
+          {status === "submitted" && (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="size-3 animate-spin" />
+              Thinking…
+            </p>
+          )}
+
+          {error && (
+            <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {error.message}
+            </p>
+          )}
+
+          <div ref={bottomAnchor} />
+        </div>
+      </ScrollArea>
+
+      <div className="border-t p-3">
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit(input);
+          }}
+        >
+          <input
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            placeholder="What are you looking for?"
+            aria-label="Message the shopping assistant"
+            disabled={busy}
+            className="h-11 min-w-0 flex-1 rounded-full border bg-background px-4 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 disabled:opacity-60"
+          />
+          <Button
+            type="submit"
+            size="icon"
+            className="size-11 rounded-full"
+            disabled={busy || input.trim().length === 0}
+            aria-label="Send message"
+          >
+            <ArrowUp className="size-4" />
+          </Button>
+        </form>
+      </div>
+    </div>
+  );
+}

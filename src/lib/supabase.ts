@@ -1,0 +1,81 @@
+import "server-only";
+
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+
+import { embed } from "@/lib/embeddings";
+import { getSupabaseEnv } from "@/lib/env";
+import {
+  productSchema,
+  scoredProductSchema,
+  type Product,
+  type ProductFilters,
+  type ScoredProduct,
+} from "@/lib/types";
+
+const PRODUCT_COLUMNS = "id, name, description, price, category, color, image_url";
+
+let client: SupabaseClient | undefined;
+
+/** Publishable key only: reads go through the public policy from `01_schema.sql`. */
+function getClient(): SupabaseClient {
+  if (!client) {
+    const env = getSupabaseEnv();
+    client = createClient(env.url, env.key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+
+  return client;
+}
+
+/** Plain attribute query, used by the grid. */
+export async function selectProducts(
+  filters: ProductFilters,
+): Promise<Product[]> {
+  let query = getClient().from("products").select(PRODUCT_COLUMNS);
+
+  if (filters.category !== null) query = query.eq("category", filters.category);
+  if (filters.color !== null) query = query.ilike("color", filters.color);
+  if (filters.minPrice !== null) query = query.gte("price", filters.minPrice);
+  if (filters.maxPrice !== null) query = query.lte("price", filters.maxPrice);
+  if (filters.ids !== null) query = query.in("id", filters.ids);
+
+  const { data, error } = await query.order("name");
+
+  if (error) {
+    throw new Error(
+      `Product query failed: ${error.message}. Did you run supabase/01_schema.sql and npm run seed?`,
+    );
+  }
+
+  return z.array(productSchema).parse(data);
+}
+
+/** Vector similarity search via the `match_products` RPC. */
+export async function matchProducts({
+  query,
+  filters,
+  limit,
+}: {
+  query: string;
+  filters: ProductFilters;
+  limit: number;
+}): Promise<ScoredProduct[]> {
+  const { data, error } = await getClient().rpc("match_products", {
+    query_embedding: await embed(query),
+    match_count: limit,
+    filter_category: filters.category,
+    filter_color: filters.color,
+    min_price: filters.minPrice,
+    max_price: filters.maxPrice,
+  });
+
+  if (error) {
+    throw new Error(
+      `match_products failed: ${error.message}. Did you run supabase/02_match_products.sql?`,
+    );
+  }
+
+  return z.array(scoredProductSchema).parse(data);
+}
