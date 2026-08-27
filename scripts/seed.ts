@@ -76,7 +76,7 @@ async function main(): Promise<void> {
 
   if (upsertError) {
     throw new Error(
-      `Upsert failed: ${upsertError.message}. Did you run supabase/01_schema.sql?`,
+      `Upsert failed: ${upsertError.message}. Did you run supabase/01_schema.sql? If dresses fail the category check, run supabase/03_add_dresses.sql and seed again.`,
     );
   }
 

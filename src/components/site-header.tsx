@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CartSheet } from "@/components/cart/cart-sheet";
 import { AssistantIconTrigger } from "@/components/chat/assistant-trigger";
 import { MobileNav } from "@/components/mobile-nav";
+import { SiteSearch } from "@/components/site-search";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CATEGORY_LINKS, categoryHref } from "@/lib/nav";
 
@@ -23,7 +24,7 @@ export function SiteHeader() {
           Trailmark
         </Link>
 
-        <nav className="ml-6 hidden items-center gap-1 lg:flex">
+        <nav className="ml-6 hidden items-center gap-1 xl:flex">
           <Link
             href="/shop"
             className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -42,6 +43,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-0.5">
+          <SiteSearch />
           <AssistantIconTrigger />
           <ThemeToggle />
           <CartSheet />

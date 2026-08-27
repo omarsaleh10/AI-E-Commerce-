@@ -14,7 +14,8 @@ create table if not exists public.products (
   price       numeric(10, 2) not null check (price >= 0),
   category    text not null check (
                 category in (
-                  'jackets', 'tops', 'pants', 'footwear', 'accessories', 'gear'
+                  'jackets', 'tops', 'pants', 'dresses',
+                  'footwear', 'accessories', 'gear'
                 )
               ),
   color       text not null,

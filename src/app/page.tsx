@@ -19,6 +19,7 @@ export const revalidate = 3600;
 const MIGRATION_STEPS = [
   "In the Supabase dashboard, open SQL Editor and run supabase/01_schema.sql.",
   "Run supabase/02_match_products.sql the same way.",
+  "If the table already existed, also run supabase/03_add_dresses.sql.",
   "Add SUPABASE_SECRET_KEY to .env.local, then run: npm run seed",
 ] as const;
 
@@ -42,8 +43,8 @@ const PROMISES = [
 
 const EXAMPLE_QUERIES = [
   "something warm for an alpine start",
-  "shoes for wet, technical trails",
-  "a shell I can pack into a hip pocket",
+  "a black dress I can wear to dinner",
+  "comfortable sneakers for walking around the city",
 ] as const;
 
 export default async function Home() {
@@ -88,14 +89,14 @@ export default async function Home() {
 
         <div className="mx-auto w-full max-w-7xl px-4 pb-14 sm:px-6">
           <div className="max-w-2xl space-y-5">
-            <p className="eyebrow text-white/80">Autumn ridge collection</p>
+            <p className="eyebrow text-white/80">Trail and town</p>
             <h1 className="font-display text-4xl leading-[1.05] font-semibold text-white sm:text-5xl lg:text-6xl">
-              Built for the hour before sunrise
+              Clothes for the hour before sunrise — and after it
             </h1>
             <p className="max-w-lg text-base leading-relaxed text-white/85">
-              Shells, down and packs made for cold starts and long descents. Or
-              simply describe the day you have planned, and let the assistant
-              pick the kit.
+              Shells and packs for cold starts, plus shirts, jeans, dresses and
+              sneakers for the rest of the week. Or describe the day you have
+              planned, and let the assistant pick.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link
@@ -119,11 +120,12 @@ export default async function Home() {
               Shop by category
             </h2>
             <p className="text-sm text-muted-foreground">
-              Six categories, twenty pieces, nothing that has not earned a place.
+              {CATEGORY_LINKS.length} categories, {products.length} pieces —
+              trail kit and everyday wardrobe in one catalogue.
             </p>
           </div>
 
-          <ul className="grid grid-cols-2 gap-4 md:grid-cols-3">
+              <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
             {CATEGORY_LINKS.map((link) => (
               <li key={link.category}>
                 <Link
@@ -155,7 +157,7 @@ export default async function Home() {
 
         <ProductRail
           title="New this season"
-          description="The pieces we reached for most while testing this autumn."
+          description="The pieces we have been reaching for this season, on trail and off."
           products={newArrivals}
           href="/shop"
         />
@@ -194,7 +196,7 @@ export default async function Home() {
 
         <ProductRail
           title="Under $100"
-          description="Hard-wearing basics that will not eat the trip budget."
+          description="Everyday layers and small goods that will not eat the week’s budget."
           products={underHundred}
           href="/shop?maxPrice=100"
           linkLabel="Shop all under $100"

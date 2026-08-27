@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
     // AVIF produced corrupt files for some sources (Alpine Shell at w=640,
     // Basalt Softshell at w=384), which show as a broken image on refresh.
     formats: ["image/webp"],
+    // /admin accepts an arbitrary https image URL, so the host cannot be known
+    // ahead of time. The trade-off is that the optimiser will fetch any https
+    // image on request; narrow this to the hosts you actually use if the app is
+    // ever exposed publicly.
+    remotePatterns: [{ protocol: "https", hostname: "**" }],
   },
 };
 

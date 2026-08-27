@@ -6,19 +6,21 @@ import { type Product } from "@/lib/types";
 export function ProductGrid({
   products,
   priorityCount = 0,
+  emptyTitle = "Nothing matches those filters",
+  emptyDescription = "Try widening the price range, or ask the assistant for ideas.",
 }: {
   products: readonly Product[];
   priorityCount?: number;
+  emptyTitle?: string;
+  emptyDescription?: string;
 }) {
   if (products.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-20 text-center">
         <PackageOpen className="size-7 text-muted-foreground" />
         <div className="space-y-1">
-          <p className="font-medium">Nothing matches those filters</p>
-          <p className="text-sm text-muted-foreground">
-            Try widening the price range, or ask the assistant for ideas.
-          </p>
+          <p className="font-medium">{emptyTitle}</p>
+          <p className="text-sm text-muted-foreground">{emptyDescription}</p>
         </div>
       </div>
     );

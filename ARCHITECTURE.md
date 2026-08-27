@@ -13,24 +13,30 @@ shopping assistant that searches the catalogue by meaning rather than
 keywords**, and that can **rewrite the storefront's filter state through LLM
 tool calls**.
 
-The catalogue is deliberately small and fixed: **20 products across 6
-categories**. It is a demo/portfolio application, not a live commerce system —
-there is no checkout, no payment, no inventory, no authentication, and no user
-accounts. Everything else (semantic search, tool calling, cart, theming,
+The seed catalogue is **45 products across 7 categories** (including dresses),
+bundled as a TypeScript literal so the storefront works with nothing but a Groq
+key. Once Supabase is configured, `/admin` can add, edit, and delete rows in
+Postgres; those writes re-embed on save, so a new product is immediately
+findable by meaning. It is
+still a demo/portfolio application — there is no checkout, no payment, no
+inventory, and no shopper accounts. The only authentication is a shared password
+on `/admin`. Everything else (semantic search, tool calling, cart, theming,
 responsive design, SEO metadata) is genuinely implemented rather than mocked.
 
 Three ideas define the architecture:
 
-1. **The URL is the single source of truth for filter state.** The nav, the
-   filter rail, and the AI assistant all write to the same query-string
-   contract, and the server re-renders from it. No client-side filter store.
-2. **Every external service is optional.** Missing Supabase falls back to a
+1. **The URL is the single source of truth for filter and search state.** The
+   nav, the filter rail, the navbar search, and the AI assistant all write to
+   the same query-string contract (`category`, `color`, `minPrice`, `maxPrice`,
+   `sort`, `q`), and the server re-renders from it. No client-side filter store.
+2. **Every external service is optional.** Missing Supabase falls back to the
    bundled catalogue with in-process vector search. Missing Groq disables only
-   the chat. The app never crashes on absent configuration; it renders setup
+   the chat. Missing `ADMIN_PASSWORD` / `SUPABASE_SECRET_KEY` disables only
+   `/admin`. The app never crashes on absent configuration; it renders setup
    instructions instead.
-3. **Semantic search is one primitive reused three ways** — shopper queries,
-   assistant tool calls, and "you might also like" recommendations on product
-   pages all hit the same embedding + cosine-similarity path.
+3. **Semantic search is one primitive reused four ways** — the navbar dialog,
+   the shop page when `?q=` is set, assistant tool calls, and "you might also
+   like" recommendations all hit the same embedding + cosine-similarity path.
 
 ---
 
@@ -47,6 +53,7 @@ Three ideas define the architecture:
 | Theming            | `next-themes ^0.4.6`, class strategy                                   |
 | Toasts             | `sonner ^2.0.8`                                                        |
 | AI orchestration   | Vercel AI SDK — `ai ^7.0.78`, `@ai-sdk/react ^4.0.81`                  |
+| Assistant markdown | `streamdown ^2.6.0` (streaming-safe renderer; incomplete markdown is fine) |
 | LLM provider       | Groq via `@ai-sdk/groq ^4.0.30`                                        |
 | LLM model          | `openai/gpt-oss-120b` (overridable with `GROQ_MODEL`)                  |
 | Embeddings         | Transformers.js (`@huggingface/transformers ^4.2.0`), model `onnx-community/all-MiniLM-L6-v2-ONNX`, **384 dimensions**, runs locally |
@@ -74,7 +81,7 @@ npm run build                # production build
 npm start                    # serve the production build
 npm run typecheck            # tsc --noEmit
 npm run lint                 # eslint
-npm run seed                 # embed + upsert the 20 products into Supabase
+npm run seed                 # embed + upsert the catalogue into Supabase
 npm run images               # convert new public/ PNG art to WebP
 ```
 
@@ -91,7 +98,8 @@ Defined in `.env.example`; real values live in `.env.local` (gitignored).
 | ------------- | -------------------------------------- | ----------------------------------------------- |
 | Project URL   | `NEXT_PUBLIC_SUPABASE_URL`             | `SUPABASE_URL`                                  |
 | Read key      | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_ANON_KEY` |
-| Seed-only key | `SUPABASE_SECRET_KEY`                  | `SUPABASE_SERVICE_ROLE_KEY`                     |
+| Write key     | `SUPABASE_SECRET_KEY`                  | `SUPABASE_SERVICE_ROLE_KEY`                     |
+| Admin password | `ADMIN_PASSWORD`                      | —                                               |
 | LLM key       | `GROQ_API_KEY`                         | —                                               |
 | LLM model     | `GROQ_MODEL`                           | defaults to `openai/gpt-oss-120b`               |
 
@@ -101,7 +109,11 @@ systems (legacy anon JWT vs. new `sb_publishable_…`), and the dashboard sugges
 
 **Security model:** the publishable key is safe to expose — row level security,
 not secrecy, protects the data — though this app only ever reads it server-side.
-The secret key bypasses RLS and is used **exclusively** by `scripts/seed.ts`.
+The secret key bypasses RLS, so it is reachable from exactly two places:
+`scripts/seed.ts` (outside the app entirely) and `src/lib/admin-products.ts`,
+which every caller reaches only after `requireAdmin()`. `ADMIN_PASSWORD` is
+validated in the same group as the secret key, so a project with one and not the
+other has **no** admin route rather than an unprotected one.
 
 ---
 
@@ -110,28 +122,33 @@ The secret key bypasses RLS and is used **exclusively** by `scripts/seed.ts`.
 ```
 src/
   app/                            # App Router
-    layout.tsx                    # Root layout: fonts, all providers, header/footer, Toaster
+    layout.tsx                    # Root layout: fonts, providers, header/footer, AssistantBubble, AssistantSheet, Toaster
     page.tsx                      # Landing page (static, revalidate = 3600)
     globals.css                   # Tailwind v4 @theme tokens, light + dark palettes
     not-found.tsx                 # 404
-    robots.ts                     # robots.txt route
+    robots.ts                     # robots.txt route (disallows /api/ and /admin)
     sitemap.ts                    # sitemap.xml route (built from the static catalogue)
     shop/
-      page.tsx                    # Catalogue listing: filter rail, sort, chips (dynamic)
+      page.tsx                    # Catalogue listing: filters, sort, semantic ?q= (dynamic)
       loading.tsx                 # Skeleton for the shop route
     products/[slug]/page.tsx      # Product detail page + generateMetadata (dynamic)
+    admin/
+      page.tsx                    # Password-gated catalogue editor (dynamic, noindex)
+      actions.ts                  # Server actions: sign in/out + product create/update/delete
     api/chat/route.ts             # POST handler: streamText + the two AI tools
+    api/search/route.ts           # GET handler: live suggestions for the navbar search
 
   components/
-    site-header.tsx               # Server. Sticky navbar, announcement bar
+    site-header.tsx               # Server. Sticky navbar, announcement bar, SiteSearch
+    site-search.tsx               # Client. Command-palette search dialog (Cmd/Ctrl+K) -> /shop?q=
     site-footer.tsx               # Server
     mobile-nav.tsx                # Client. Hamburger -> left Sheet
     theme-provider.tsx            # Client. next-themes wrapper
     theme-toggle.tsx              # Client. Sun/moon button
     product-card.tsx              # Server. Grid tile with stretched link + quick-add
-    product-grid.tsx              # Server. Responsive grid + empty state
+    product-grid.tsx              # Server. Responsive grid + empty state (filter vs search copy)
     product-rail.tsx              # Server. Scroll-on-mobile / grid-on-desktop row
-    setup-notice.tsx              # Client. Actionable "run these SQL files" panel
+    setup-notice.tsx              # Server. Actionable "run these SQL files" panel
 
     cart/
       cart-provider.tsx           # Client. Context + useReducer + localStorage
@@ -139,10 +156,17 @@ src/
       add-to-cart-button.tsx      # Client. Icon-only quick-add for grid tiles
       add-to-cart-form.tsx        # Client. Quantity stepper + add button for the PDP
 
+    admin/
+      admin-login.tsx             # Client. Single password field -> signInAction
+      product-form.tsx            # Client. One form for add and edit, image picker + preview
+      product-table.tsx           # Client. Row list with edit link and two-step delete
+
     chat/
       assistant-context.tsx       # Client. Open/close state, so any page can raise the panel
       assistant-sheet.tsx         # Client. The slide-over shell (mounted once in layout)
       assistant-trigger.tsx       # Client. AssistantIconTrigger (navbar) + AssistantButton (CTA)
+      assistant-bubble.tsx        # Client. Floating bottom-right launcher, mounted in layout
+      assistant-markdown.tsx      # Client. Streamdown renderer for assistant text
       chat-panel.tsx              # Client. useChat, message rendering, tool-call interception
       product-carousel.tsx        # Client. Generative UI for search_products results
 
@@ -150,28 +174,31 @@ src/
       related-products.tsx        # Server async + skeleton. Vector-similarity recommendations
 
     shop/
-      filter-rail.tsx             # Client. FilterRail + ActiveFilterChips (both nuqs writers)
+      filter-rail.tsx             # Client. FilterRail + ActiveFilterChips (facets and q)
       filter-sheet.tsx            # Client. Mobile wrapper putting FilterRail in a Sheet
       sort-select.tsx             # Client. Native <select> bound to the ?sort param
 
     ui/                           # shadcn/ui generated primitives (Base UI based)
-      button, sheet, badge, separator, skeleton, sonner, scroll-area   # in use
-      card, input, dropdown-menu, slider, tabs                        # installed, currently unused
+      button, sheet, badge, separator, skeleton, sonner, scroll-area, dialog, input   # in use
+      card, dropdown-menu, slider, tabs                               # installed, currently unused
 
   lib/
     types.ts                      # SOURCE OF TRUTH: zod schemas for Product, filters, sort
-    catalogue.ts                  # The 20 products + toEmbeddingText()
+    catalogue.ts                  # The 45 seed products + toEmbeddingText()
     embeddings.ts                 # Transformers.js pipeline, embed() / embedAll()
     supabase.ts                   # server-only. selectProducts(), matchProducts()
     products.ts                   # server-only. FACADE: Supabase-or-local decision lives here
+    admin-products.ts             # server-only. Secret-key writes; re-embeds on every save
+    admin-auth.ts                 # server-only. Password check, session cookie, requireAdmin()
+    product-form.ts               # Shared admin form contract (no server-only): schema + echo state
     filter-products.ts            # Pure filtering + sorting over in-memory arrays
-    filter-params.ts              # nuqs parsers, loaders, and the /shop URL serializer
+    filter-params.ts              # nuqs parsers, loaders, serializers (filters, sort, q)
     env.ts                        # server-only. Lazy, memoised, per-service env validation
     ai/schemas.ts                 # Tool input/output schemas + the ChatMessage type
     nav.ts                        # Category display copy + representative imagery
     slug.ts                       # toSlug() / findBySlug()
-    colors.ts                     # Colour-name -> swatch hex map
-    format.ts                     # formatPrice(), describeFilters()
+    colors.ts                     # Colour-name -> swatch hex map + KNOWN_COLORS for the admin form
+    format.ts                     # formatPrice() (whole vs cents), describeFilters()
     utils.ts                      # cn() (clsx + tailwind-merge)
 
 scripts/
@@ -181,10 +208,11 @@ scripts/
 supabase/
   01_schema.sql                   # pgvector extension, products table, indexes, RLS
   02_match_products.sql           # The similarity-search RPC
+  03_add_dresses.sql              # Widens the category check on existing projects
 
 public/
   hero-ridgeline.webp             # Landing hero
-  products/*.webp                 # 20 generated product photos
+  products/*.webp                 # studio product photos (seed catalogue)
 ```
 
 ---
@@ -200,7 +228,7 @@ create table public.products (
   description text not null,
   price       numeric(10,2) not null check (price >= 0),
   category    text not null check (category in
-                ('jackets','tops','pants','footwear','accessories','gear')),
+                ('jackets','tops','pants','dresses','footwear','accessories','gear')),
   color       text not null,
   image_url   text not null,
   embedding   vector(384),
@@ -253,7 +281,7 @@ Zod schemas use `snake_case` (`image_url`) to mirror the Postgres columns
 exactly, so Supabase rows and RPC responses validate with no hand-maintained
 mapping layer.
 
-- `CATEGORIES` — the 6-value tuple, reused for the enum, the SQL check
+- `CATEGORIES` — the 7-value tuple (including `dresses`), reused for the enum, the SQL check
   constraint, and the LLM system prompt.
 - `productSchema` → `Product`
 - `scoredProductSchema` = `productSchema.extend({ similarity })` → `ScoredProduct`
@@ -271,8 +299,9 @@ the URL because it would fill the address bar with UUIDs.
 
 ## 7. Data access and graceful degradation
 
-`src/lib/products.ts` is the **only** module the UI imports for product data. It
-is the single place that decides between Postgres and the local fallback:
+`src/lib/products.ts` is the **only** module the storefront imports for product
+data. It is the single place that decides between Postgres and the local
+fallback:
 
 ```
 fetchProducts(filters)      -> isSupabaseConfigured() ? selectProducts()  : filterProducts(CATALOGUE)
@@ -281,23 +310,86 @@ findProductBySlug(slug)     -> fetchProducts() then findBySlug()
 relatedProducts(product, 4) -> searchProducts(toEmbeddingText(product), limit+1), minus itself
 ```
 
-The local fallback embeds all 20 catalogue entries once per process (memoised in
+The local fallback embeds the whole bundled catalogue once per process (memoised in
 a module-level promise) and does a plain dot product, so the storefront *and*
 the assistant remain fully functional with nothing but a `GROQ_API_KEY`.
+Admin-created products exist only in Postgres; they disappear from the grid if
+Supabase credentials are removed, because `CATALOGUE` is a TypeScript literal
+and is never written to.
 
-Both `supabase.ts` and `products.ts` import `"server-only"`, which makes it a
-build error to pull them into a client component.
+`supabase.ts`, `products.ts`, `admin-products.ts`, `admin-auth.ts`, and `env.ts`
+all import `"server-only"`, which makes it a build error to pull them into a
+client component.
 
-**Three distinct failure states are handled separately:**
+**Four distinct failure states are handled separately:**
 
 | State                                    | Behaviour                                                |
 | ---------------------------------------- | -------------------------------------------------------- |
 | Supabase not configured                  | Silent fallback to the bundled catalogue                  |
 | Configured but tables missing / not seeded | `<SetupNotice>` with the exact SQL files and commands to run |
 | Groq not configured                      | `/api/chat` returns HTTP **503** with an actionable message |
+| Admin env incomplete                     | `/admin` shows `<SetupNotice>` rather than an unprotected editor |
 
 Query failures are caught in the page components and rendered as setup guidance
 rather than thrown, so a half-configured project never shows an error overlay.
+
+### Catalogue writes (`/admin`)
+
+Reads go through `products.ts` and degrade to the bundled catalogue; **writes do
+not degrade**, because `CATALOGUE` is a TypeScript literal. `/admin` therefore
+requires Supabase, and says so via `<SetupNotice>` when it is missing.
+
+```
+/admin page.tsx        -> isAdminConfigured() ? (isSignedIn() ? editor : <AdminLogin>) : <SetupNotice>
+saveProductAction      -> requireAdmin() -> parseProductForm() -> slug conflict check -> insert | update
+deleteProductAction    -> requireAdmin() -> delete
+```
+
+Four things are worth knowing:
+
+- **Auth is a shared password, not a user table.** The cookie holds
+  `HMAC-SHA256(ADMIN_PASSWORD, "admin-session-v1")`, so there is no session
+  store, and rotating the password invalidates every session. Comparisons run on
+  fixed-width digests via `timingSafeEqual`. The cookie is `httpOnly`,
+  `sameSite=lax`, and `secure` in production.
+- **Every action re-checks.** A server action is a public POST endpoint whatever
+  rendered its form, so `requireAdmin()` runs inside the action rather than
+  relying on the page-level gate.
+- **Saves re-embed.** `insertProduct` / `updateProduct` write the row and its
+  `vector(384)` in one statement, so a product is never visible to the grid while
+  still invisible to semantic search, the assistant, or "you might also like".
+- **Slug conflicts are caught in the action.** Slugs are derived from names and
+  not a stored column (see §10), so there is no unique index to lean on; the
+  action scans for a name that slugifies the same and reports it as a field
+  error.
+
+The form itself is load-bearing in two more ways:
+
+- **Every field is controlled.** React 19 resets uncontrolled inputs once a form
+  action settles, which would wipe the form under someone who mistyped one field.
+- **Rejections echo the submitted values.** `saveProductAction` returns
+  `readProductValues(formData)` alongside the errors, and the form re-seeds from
+  those. That covers the case where the browser (or a password manager) filled a
+  `<select>` without firing a React `change` event.
+
+`productInputSchema` in `src/lib/product-form.ts` is the shared contract: the
+client form and the action validate against the same schema, including a
+40-character minimum on the description (the text that gets embedded). The form
+counts towards that same exported `MIN_DESCRIPTION`. Images are an `https://`
+URL or a path into `public/products`; there is no upload.
+
+Edit is `?edit=<uuid>` on the same page. A stale id (deleted in another tab)
+falls back to the add form. Delete is a two-click confirm on the row, not a
+modal. A successful write calls `revalidatePath("/", "layout")`: one catalogue
+change affects the landing rails, the shop grid, every product page, and the
+assistant's search results. The sitemap is the exception — it is still generated
+from `CATALOGUE` so builds never depend on the database.
+
+The shop's colour facet unions the seed colours with the colours of the products
+currently on the page, so a colour introduced in `/admin` becomes filterable
+without a redeploy. A colour with no matching product in the current result set
+drops out of the list; that is cheaper than a distinct-colours query on every
+shop render.
 
 ---
 
@@ -330,10 +422,18 @@ attribute-flavoured queries ("something warm in red") still match well:
 Similarity threshold is **0.15** in both paths (the SQL function's default
 parameter and `SIMILARITY_THRESHOLD` in `products.ts`).
 
+**Four consumers, one function.** `searchProducts` is the only search entry
+point. The navbar dialog and `/api/search` ask it for 6 live suggestions; the
+shop page asks it for 20 when `?q=` is set (then sorts the scored list with the
+same `sort` param as a plain browse); the assistant's `search_products` tool
+asks it for 6; "you might also like" seeds it with `toEmbeddingText(product)`
+instead of a shopper question.
+
 **Native-module constraint:** Transformers.js loads `onnxruntime-node`, a native
 addon. This forces two things — `serverExternalPackages: ["@huggingface/transformers", "onnxruntime-node"]`
 in `next.config.ts` to keep the `.node` binaries out of the bundler graph, and
-the **Node runtime** (not Edge) for `/api/chat`.
+the **Node runtime** (not Edge) for every route that embeds: `/api/chat`,
+`/api/search`, and `/admin`.
 
 ---
 
@@ -355,8 +455,9 @@ one turn.
 
 The system prompt injects the live `CATEGORIES` list, and instructs the model to
 pass shopper *intent* rather than keywords (because the search is semantic), to
-never invent products, prices or availability, and to keep replies to two or
-three sentences since the product cards render themselves.
+never invent products, prices or availability, and to write compact markdown
+(`**bold**` names, short lists) because replies render through Streamdown and
+the product cards already show matches.
 
 ### The two tools
 
@@ -393,7 +494,9 @@ so client components can share it.
 - `useChat<ChatMessage>({ transport })`, where `transport` is a
   `DefaultChatTransport` created at **module scope** — recreating it per render
   would reset the in-flight request.
-- Renders per message part: `text` (user bubbles right, assistant plain left),
+- Renders per message part: `text` (user bubbles right, assistant markdown left
+  via `<AssistantMarkdown>` / Streamdown, with `isAnimating` only on the last
+  message while `status` is `submitted` or `streaming`),
   `tool-search_products` (loading → `<ProductCarousel>` → error states), and
   `tool-update_filters` (filter chips + match count).
 - **Tool-call side effects are applied exactly once.** Tool parts replay on
@@ -403,6 +506,14 @@ so client components can share it.
   navigates to `/shop` unconditionally, because the assistant can be opened from
   any page and filters are only meaningful against the grid.
 
+The panel is opened from three places, all of which read `setOpen` from
+`AssistantProvider` in the root layout: the sparkle icon in the navbar
+(`AssistantIconTrigger`), the landing-page CTA (`AssistantButton`), and the
+floating bottom-right bubble (`AssistantBubble`). The bubble is `position:
+fixed`, respects `env(safe-area-inset-bottom)`, collapses to an icon on small
+screens, and hides (`aria-hidden`, `tabIndex=-1`) while the sheet is open so
+two launchers never compete.
+
 ---
 
 ## 10. Routing and rendering strategy
@@ -410,10 +521,12 @@ so client components can share it.
 | Route                | Rendering                     | Why                                            |
 | -------------------- | ----------------------------- | ---------------------------------------------- |
 | `/`                  | **Static**, `revalidate = 3600` | Prerendered; hourly ISR window picks up catalogue edits without a redeploy |
-| `/shop`              | **Dynamic**                   | Reads `searchParams` for filters and sort       |
+| `/shop`              | **Dynamic**                   | Reads `searchParams` for filters, sort, and `q` |
 | `/products/[slug]`   | **Dynamic**                   | Per-slug data plus a streamed Suspense boundary |
-| `/api/chat`          | Dynamic, Node runtime         | Native embedding addon, streaming response      |
-| `/robots.txt`, `/sitemap.xml` | Static               | Derived from the bundled catalogue              |
+| `/admin`             | **Dynamic**, `maxDuration = 60`, noindex | Reads a session cookie; saves run the embedder  |
+| `/api/chat`          | Dynamic, Node runtime, `maxDuration = 30` | Native embedding addon, streaming response      |
+| `/api/search`        | Dynamic, Node runtime, `maxDuration = 30` | Live suggestions for the navbar dialog          |
+| `/robots.txt`, `/sitemap.xml` | Static               | Sitemap from the bundled catalogue; robots disallow `/api/` and `/admin` |
 
 Production build (verified): **103 kB** shared First Load JS; `/` 157 kB,
 `/shop` 187 kB.
@@ -429,12 +542,14 @@ embedding model and is slower than the rest of the page.
 
 **Category pages are query strings, not routes.** `/shop?category=jackets`
 rather than `/categories/jackets`, so the nav, the filter rail, and the
-assistant all write to one URL contract.
+assistant all write to one URL contract. Semantic search is the same idea:
+`/shop?q=warm+for+an+alpine+start` rather than a dedicated results route.
 
 **Slugs are derived, not stored.** `toSlug(name)` produces
-`alpine-shell-jacket`; lookups scan the 20-row catalogue. This keeps pretty URLs
+`alpine-shell-jacket`; lookups scan the catalogue. This keeps pretty URLs
 without a schema migration or a unique index to maintain. A real catalogue would
-persist the slug as a column.
+persist the slug as a column. `/admin` therefore has to catch two products whose
+names slugify the same, because Postgres cannot.
 
 ---
 
@@ -445,26 +560,44 @@ persist the slug as a column.
 ```ts
 filterParsers      = { category, color, minPrice, maxPrice }   // parseAsStringLiteral / String / Float
 sortParsers        = { sort: parseAsStringLiteral(SORT_OPTIONS).withDefault("featured") }
-shopParsers        = { ...filterParsers, ...sortParsers }
+searchParsers      = { q: parseAsString }                      // semantic query, not a facet
+shopParsers        = { ...filterParsers, ...sortParsers, ...searchParsers }
 
 loadFilterParams   = createLoader(filterParsers)     // server: read
 loadShopParams     = createLoader(shopParsers)       // server: read
-serializeFilters   = createSerializer(filterParsers) // client: build /shop?... URLs
+serializeFilters   = createSerializer(filterParsers) // assistant: write facets, leave q alone
+serializeShop      = createSerializer(shopParsers)
+serializeSearch    = createSerializer(searchParsers) // navbar: a fresh /shop?q=…, no leftover facets
 toProductFilters() // params -> ProductFilters (adds ids: null)
 ```
 
 Parsers come from `nuqs/server` because the module is consumed by both the
 Server Components that read `searchParams` and the client components that write
 them. Sort is kept in a separate parser group because it is presentation, not
-filtering, and must not leak into `ProductFilters`.
+filtering, and must not leak into `ProductFilters`. `q` is kept out for the same
+reason: it is a search, not a facet. On the shop page, a `q` of at least 2
+characters switches the data path from `fetchProducts` to `searchProducts`; the
+active-filter chips treat it as a dismissible chip like any other constraint.
 
 Writers all use `{ shallow: false }`, which re-runs the Server Component so the
 grid refetches from the source of truth. `<NuqsAdapter>` is mounted in the root
 layout.
 
-Three independent writers, one contract: `FilterRail`/`ActiveFilterChips`
-(`useQueryStates`), `SortSelect` (`useQueryStates`), and `ChatPanel`
+Four independent writers, one contract: `FilterRail`/`ActiveFilterChips`
+(`useQueryStates`), `SortSelect` (`useQueryStates`), `SiteSearch`
+(`serializeSearch` + navigation), and `ChatPanel`
 (`serializeFilters` + `router.push`).
+
+### Navbar search (`src/components/site-search.tsx`)
+
+A command-palette dialog in the header, opened by the trigger or `⌘K` /
+`Ctrl+K`. The shortcut label is chosen after mount so the server HTML does not
+guess the OS. Live results debounce against `GET /api/search?q=…` (min 2
+characters, max 6 products, same `searchProducts` primitive). Submitting, or
+clicking "View all results", navigates to `/shop?q=…` via `serializeSearch`,
+which deliberately drops leftover category/colour/price/sort so a fresh meaning
+search is not constrained by a previous browse. Product rows in the dialog are
+plain `<Link>`s to the PDP.
 
 ---
 
@@ -519,15 +652,23 @@ the button's footprint to prevent layout shift.
   layered above at `z-20`. This keeps a clickable card without nesting a
   `<button>` inside an `<a>`, which is invalid HTML.
 - Sheets (`Sheet`/`SheetContent side="left|right"`) back the mobile nav, the
-  cart, the assistant, and the mobile filters.
+  cart, the assistant, and the mobile filters. The navbar search is a `Dialog`,
+  not a sheet — it is a command palette, not a drawer.
 
 ### Product imagery
 
-20 generated studio product photos on a consistent warm sand backdrop, plus a
-golden-hour hero. They arrived as ~2 MB PNGs each (46 MB total) and were
-converted to WebP by `scripts/optimize-images.mjs` — **46 MB → 2 MB**. Next's
-image optimiser additionally serves AVIF. No `remotePatterns` are configured
-because nothing is remote.
+Studio product photos on a consistent warm sand backdrop, plus a golden-hour
+hero. Trail pieces and the newer wardrobe shots share that backdrop so the grid
+does not split into two visual languages. They arrived as large PNGs and were
+converted to WebP by `scripts/optimize-images.mjs`. Next's
+image optimiser is configured for **WebP only**: asking it to also emit AVIF
+produced corrupt files for some sources (Alpine Shell at `w=640`, Basalt
+Softshell at `w=384`), which showed as a broken image on refresh.
+
+`/admin` accepts an arbitrary `https://` image URL, so `images.remotePatterns`
+is `{ protocol: "https", hostname: "**" }`. The trade-off is that the optimiser
+will fetch any https image on request; narrow this to known hosts if the app is
+ever exposed publicly. Local `/products/*.webp` paths do not need a pattern.
 
 ---
 
@@ -554,9 +695,11 @@ These are the rules the codebase holds itself to. Breaking them is how this
 project regresses.
 
 1. **`src/lib/types.ts` is the single source of truth** for product and filter
-   shapes. Everything else derives from it.
+   shapes. Everything else derives from it. The admin form is the exception:
+   `productInputSchema` in `src/lib/product-form.ts` describes what a human
+   types, not a row that already exists.
 2. **Validate at every runtime boundary with zod** — env vars, DB rows, RPC
-   responses, tool arguments, `localStorage`, tensor output.
+   responses, tool arguments, `localStorage`, tensor output, admin `FormData`.
 3. **`snake_case` for DB-shaped types**, so Supabase results validate with no
    mapping layer.
 4. **TypeScript strictness is non-negotiable.** Beyond `strict`:
@@ -566,7 +709,9 @@ project regresses.
    an **error**, and type imports must be inline (`import { type Foo }`).
    `src/components/ui/**` is exempt from the import-style rule since it is
    generated.
-5. **`server-only` guards** `env.ts`, `supabase.ts`, and `products.ts`.
+5. **`server-only` guards** `env.ts`, `supabase.ts`, `products.ts`,
+   `admin-products.ts`, and `admin-auth.ts`. The secret key never crosses into a
+   Client Component.
 6. **Env validation is lazy and memoised**, so `next build` and unrelated routes
    work without secrets present.
 7. **Comments explain *why*, never *what*.** The existing comments document
@@ -581,17 +726,21 @@ project regresses.
 Do not treat these as bugs:
 
 - No checkout, payment, shipping, tax, or inventory.
-- No authentication, user accounts, orders, or wishlists.
+- No shopper accounts, orders, or wishlists. `/admin` is a single shared
+  password, not a user table — no roles, no audit trail, no per-user sessions.
 - No product variants — no size or fit selection, one image per product.
-- No search input in the navbar (semantic search is the assistant's job).
+- No image upload: `/admin` takes an https URL or a path into `public/products`.
 - No reviews, ratings, or stock levels.
-- No pagination (20 products fit one page).
+- No pagination. The seed is 45 products; `/admin` can grow the catalogue, and
+  the shop currently renders the whole result set on one page.
 - No tests of any kind, and no CI.
 - Footer "Help" and "About" columns are plain text, not links — there are no
   pages behind them.
 - `metadataBase` and the sitemap/robots URLs are hardcoded to
   `http://localhost:3000` and must be changed before any real deployment.
-- Five installed shadcn primitives are currently unused: `card`, `input`,
+- The sitemap is generated from `CATALOGUE`, so products added in `/admin` do
+  not appear in it. Changing that would make `next build` depend on the database.
+- Four installed shadcn primitives are currently unused: `card`,
   `dropdown-menu`, `slider`, `tabs`.
 
 ---
@@ -623,10 +772,20 @@ Every one of these cost real debugging time.
 11. **Windows/dev-server friction:** `next build` fails with `EPERM` on
     `.next/trace` while `next dev` is running. Stop the dev server and clear
     `.next` before building.
-12. **A browser automation tool that injects DOM attributes** (e.g.
-    `data-cursor-ref`) will produce React hydration warnings that are *not* app
-    bugs. Check whether the attribute diff contains only injected attributes
-    before chasing one.
+12. **A browser extension or automation tool that injects DOM attributes**
+    (Bitwarden's `bis_skin_checked`, Cursor's `data-cursor-ref`) will produce
+    React hydration warnings that are *not* app bugs. Check whether the
+    attribute diff contains only injected attributes before chasing one.
+13. **React 19 resets uncontrolled inputs** after a form action settles. The
+    admin form is fully controlled, and rejections echo `FormData` back, because
+    a single mistyped field would otherwise wipe the rest — and because a
+    `<select>` filled without a React `change` event would snap back to its
+    default on re-render.
+14. **Do not re-enable AVIF** in `next.config.ts` `images.formats`. It produced
+    corrupt files for some of the product WebPs.
+15. **`formatPrice` splits whole and fractional amounts.** `minimumFractionDigits:
+    0` on everything made `$99.5` look truncated once `/admin` allowed cents.
+    Whole prices still render as `$329`; fractional ones as `$99.50`.
 
 ---
 
@@ -643,8 +802,12 @@ cp .env.example .env.local
 2. For Postgres-backed search: create a Supabase project, copy
    **Project Settings → API Keys** into `.env.local`.
 3. In the Supabase dashboard, **SQL Editor → New query**, run
-   `supabase/01_schema.sql`, then `supabase/02_match_products.sql`.
+   `supabase/01_schema.sql`, then `supabase/02_match_products.sql`. Existing
+   projects that already ran those files also need `supabase/03_add_dresses.sql`
+   before the next seed, or dresses will fail the category check.
 4. Add `SUPABASE_SECRET_KEY`, then `npm run seed`. First run downloads the
    ~25 MB embedding model.
+5. To edit the catalogue from the browser, add `ADMIN_PASSWORD` and visit
+   `/admin`. Restart the dev server so the new variable is picked up.
 
 The UI tells you which of these steps is outstanding rather than erroring.

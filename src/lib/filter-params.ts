@@ -23,18 +23,26 @@ export const filterParsers = {
   maxPrice: parseAsFloat,
 };
 
+/** Semantic query. Kept out of `ProductFilters` because it is a search, not a facet. */
+export const searchParsers = {
+  q: parseAsString,
+};
+
 /** Sort is presentation, not filtering, so it stays out of `ProductFilters`. */
 export const sortParsers = {
   sort: parseAsStringLiteral(SORT_OPTIONS).withDefault("featured"),
 };
 
-export const shopParsers = { ...filterParsers, ...sortParsers };
+export const shopParsers = { ...filterParsers, ...sortParsers, ...searchParsers };
 
 export const loadFilterParams = createLoader(filterParsers);
 export const loadShopParams = createLoader(shopParsers);
 
 /** Builds `/shop?...` URLs from the same parsers that read them back. */
 export const serializeFilters = createSerializer(filterParsers);
+export const serializeShop = createSerializer(shopParsers);
+/** Navbar search: a fresh `/shop?q=…` without leftover facets or sort. */
+export const serializeSearch = createSerializer(searchParsers);
 
 /** `ids` is never URL-synced: it would bloat the address bar with UUIDs. */
 export function toProductFilters(params: {

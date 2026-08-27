@@ -5,7 +5,7 @@ import { useQueryStates } from "nuqs";
 
 import { Button } from "@/components/ui/button";
 import { swatchFor } from "@/lib/colors";
-import { filterParsers } from "@/lib/filter-params";
+import { filterParsers, searchParsers } from "@/lib/filter-params";
 import { CATEGORY_LINKS } from "@/lib/nav";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -166,22 +166,34 @@ export function FilterRail({ colors }: { colors: readonly string[] }) {
 
 /** Chips shown above the grid, mirroring whatever the URL currently holds. */
 export function ActiveFilterChips() {
-  const [filters, setFilters] = useQueryStates(filterParsers, {
-    shallow: false,
-  });
+  const [filters, setFilters] = useQueryStates(
+    { ...filterParsers, ...searchParsers },
+    { shallow: false },
+  );
 
-  const chips: { label: string; clear: () => void }[] = [];
+  const chips: { label: string; clear: () => void; capitalize?: boolean }[] =
+    [];
+
+  if (filters.q !== null && filters.q.trim() !== "") {
+    chips.push({
+      label: `“${filters.q.trim()}”`,
+      clear: () => void setFilters({ q: null }),
+      capitalize: false,
+    });
+  }
 
   if (filters.category !== null) {
     chips.push({
       label: filters.category,
       clear: () => void setFilters({ category: null }),
+      capitalize: true,
     });
   }
   if (filters.color !== null) {
     chips.push({
       label: filters.color,
       clear: () => void setFilters({ color: null }),
+      capitalize: true,
     });
   }
   if (filters.minPrice !== null || filters.maxPrice !== null) {
@@ -207,7 +219,10 @@ export function ActiveFilterChips() {
           <button
             type="button"
             onClick={chip.clear}
-            className="flex items-center gap-1 rounded-full border bg-card px-2.5 py-1 text-xs capitalize transition-colors hover:bg-muted"
+            className={cn(
+              "flex items-center gap-1 rounded-full border bg-card px-2.5 py-1 text-xs transition-colors hover:bg-muted",
+              chip.capitalize && "capitalize",
+            )}
           >
             {chip.label}
             <X className="size-3 text-muted-foreground" />

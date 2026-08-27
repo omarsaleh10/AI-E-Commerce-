@@ -24,8 +24,8 @@ export function SiteFooter() {
           <div className="space-y-3">
             <p className="font-display text-lg font-semibold">Trailmark</p>
             <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-              Outfitters for long days above the treeline. Built plainly, tested
-              hard, repaired rather than replaced.
+              Outfitters for long days above the treeline, and for the ones that
+              never leave town. Built plainly, repaired rather than replaced.
             </p>
           </div>
 

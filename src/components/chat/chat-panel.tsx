@@ -6,6 +6,7 @@ import { ArrowUp, Loader2, Search, SlidersHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { AssistantMarkdown } from "@/components/chat/assistant-markdown";
 import { ProductCarousel } from "@/components/chat/product-carousel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,9 +21,9 @@ const transport = new DefaultChatTransport<ChatMessage>({ api: "/api/chat" });
 
 const SUGGESTIONS = [
   "Show me red jackets under $100",
+  "A black dress for dinner this weekend",
+  "Comfortable sneakers for walking around the city",
   "Something warm for an alpine start",
-  "I need shoes for wet, technical trails",
-  "What should I pack for a rainy week?",
 ] as const;
 
 export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
@@ -36,6 +37,7 @@ export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
   const bottomAnchor = useRef<HTMLDivElement | null>(null);
 
   const busy = status === "submitted" || status === "streaming";
+  const lastMessageId = messages.at(-1)?.id;
 
   useEffect(() => {
     for (const message of messages) {
@@ -103,17 +105,23 @@ export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
                 const key = `${message.id}-${String(index)}`;
 
                 if (part.type === "text") {
+                  if (message.role === "user") {
+                    return (
+                      <p
+                        key={key}
+                        className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm break-words text-primary-foreground"
+                      >
+                        {part.text}
+                      </p>
+                    );
+                  }
+
                   return (
-                    <p
+                    <AssistantMarkdown
                       key={key}
-                      className={
-                        message.role === "user"
-                          ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm break-words text-primary-foreground"
-                          : "text-sm leading-relaxed break-words whitespace-pre-wrap"
-                      }
-                    >
-                      {part.text}
-                    </p>
+                      text={part.text}
+                      isAnimating={busy && lastMessageId === message.id}
+                    />
                   );
                 }
 

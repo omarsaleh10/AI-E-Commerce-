@@ -209,11 +209,263 @@ export const CATALOGUE: readonly Product[] = [
     color: "blue",
     image_url: "/products/cairn-trek.webp",
   },
+  {
+    id: "5a1b2c3d-a001-4c01-8d01-0123456789c1",
+    name: "Harbour Trench Coat",
+    description:
+      "A double-breasted cotton gabardine trench with a gun flap and storm belt, cut to wear over a suit or a sweater on wet city mornings.",
+    price: 248,
+    category: "jackets",
+    color: "khaki",
+    image_url: "/products/harbour-trench.webp",
+  },
+  {
+    id: "5a1b2c3d-a002-4c01-8d01-0123456789c2",
+    name: "Nightshift Wool Blazer",
+    description:
+      "An unstructured two-button blazer in midweight Italian wool, soft enough for all day at a desk and sharp enough for dinner after.",
+    price: 268,
+    category: "jackets",
+    color: "navy",
+    image_url: "/products/nightshift-blazer.webp",
+  },
+  {
+    id: "5a1b2c3d-a003-4c01-8d01-0123456789c3",
+    name: "Rivet Denim Jacket",
+    description:
+      "A classic trucker in fourteen-ounce indigo denim with copper rivets, meant to fade at the elbows and last a decade of weekends.",
+    price: 148,
+    category: "jackets",
+    color: "indigo",
+    image_url: "/products/rivet-denim.webp",
+  },
+  {
+    id: "5a1b2c3d-a004-4c01-8d01-0123456789c4",
+    name: "Courier Leather Jacket",
+    description:
+      "A slim racer in vegetable-tanned lambskin with a satin lining, the kind of black jacket that works over a tee or under a wool coat.",
+    price: 420,
+    category: "jackets",
+    color: "black",
+    image_url: "/products/courier-leather.webp",
+  },
+  {
+    id: "5a1b2c3d-a005-4c01-8d01-0123456789c5",
+    name: "Civic Oxford Shirt",
+    description:
+      "A button-down oxford in two-ply cotton with a gently curved hem, equally at home untucked on Friday or under a blazer on Monday.",
+    price: 88,
+    category: "tops",
+    color: "white",
+    image_url: "/products/civic-oxford.webp",
+  },
+  {
+    id: "5a1b2c3d-a006-4c01-8d01-0123456789c6",
+    name: "Loom Cashmere Crew",
+    description:
+      "A twelve-gauge cashmere crewneck with a clean rib at the cuff, light enough for the office and warm enough for a cold evening walk.",
+    price: 198,
+    category: "tops",
+    color: "cream",
+    image_url: "/products/loom-cashmere.webp",
+  },
+  {
+    id: "5a1b2c3d-a007-4c01-8d01-0123456789c7",
+    name: "Metro Heavy Hoodie",
+    description:
+      "A four-hundred-gram brushed fleece hoodie with a double-layer hood and kangaroo pocket, cut relaxed for commuting and weekends.",
+    price: 92,
+    category: "tops",
+    color: "grey",
+    image_url: "/products/metro-hoodie.webp",
+  },
+  {
+    id: "5a1b2c3d-a008-4c01-8d01-0123456789c8",
+    name: "Sable Silk Blouse",
+    description:
+      "A fluid silk blouse with a concealed placket and softly gathered cuffs, made to tuck into trousers or fall over a slip skirt.",
+    price: 164,
+    category: "tops",
+    color: "burgundy",
+    image_url: "/products/sable-blouse.webp",
+  },
+  {
+    id: "5a1b2c3d-a009-4c01-8d01-0123456789c9",
+    name: "Court Pique Polo",
+    description:
+      "A cotton pique polo with a three-button placket and a slightly longer back hem, for warm days when a shirt is too much.",
+    price: 64,
+    category: "tops",
+    color: "green",
+    image_url: "/products/court-polo.webp",
+  },
+  {
+    id: "5a1b2c3d-a00a-4c01-8d01-0123456789ca",
+    name: "Selvedge Straight Jean",
+    description:
+      "A straight-leg jean in fourteen-ounce Japanese selvedge denim, with a clean hem and a rise that sits at the natural waist.",
+    price: 168,
+    category: "pants",
+    color: "indigo",
+    image_url: "/products/selvedge-jean.webp",
+  },
+  {
+    id: "5a1b2c3d-a00b-4c01-8d01-0123456789cb",
+    name: "Studio Cotton Chino",
+    description:
+      "A tapered chino in garment-dyed stretch cotton, the everyday trouser for travel days, offices, and dinners that do not need a suit.",
+    price: 98,
+    category: "pants",
+    color: "khaki",
+    image_url: "/products/studio-chino.webp",
+  },
+  {
+    id: "5a1b2c3d-a00c-4c01-8d01-0123456789cc",
+    name: "Pressed Wool Trouser",
+    description:
+      "A flat-front trouser in Super 120s wool with a crease that holds, cut to pair with the Nightshift blazer or a knit and loafers.",
+    price: 188,
+    category: "pants",
+    color: "charcoal",
+    image_url: "/products/pressed-trouser.webp",
+  },
+  {
+    id: "5a1b2c3d-a00d-4c01-8d01-0123456789cd",
+    name: "Solace Linen Wide Leg",
+    description:
+      "A wide-leg linen trouser with a paper-bag waist and side pockets, cut for hot afternoons when nothing synthetic feels right.",
+    price: 118,
+    category: "pants",
+    color: "cream",
+    image_url: "/products/solace-linen.webp",
+  },
+  {
+    id: "5a1b2c3d-a00e-4c01-8d01-0123456789ce",
+    name: "Column Slip Dress",
+    description:
+      "A bias-cut slip in heavy sandwash silk that skims the body, long enough for dinner and simple enough to layer under a blazer.",
+    price: 186,
+    category: "dresses",
+    color: "black",
+    image_url: "/products/column-slip.webp",
+  },
+  {
+    id: "5a1b2c3d-a00f-4c01-8d01-0123456789cf",
+    name: "Meadow Wrap Dress",
+    description:
+      "A midi wrap in washed viscose with a self-tie waist, easy to pack and easy to dress up with a belt or down with sandals.",
+    price: 142,
+    category: "dresses",
+    color: "olive",
+    image_url: "/products/meadow-wrap.webp",
+  },
+  {
+    id: "5a1b2c3d-a010-4c01-8d01-0123456789d0",
+    name: "Gallery Shirt Dress",
+    description:
+      "A long-sleeve shirt dress in crisp cotton poplin with a removable belt, the one-piece answer to a gallery opening or a long lunch.",
+    price: 154,
+    category: "dresses",
+    color: "blue",
+    image_url: "/products/gallery-shirt-dress.webp",
+  },
+  {
+    id: "5a1b2c3d-a011-4c01-8d01-0123456789d1",
+    name: "After Hours Knit Dress",
+    description:
+      "A fitted midi in fine merino rib that stretches and recovers, warm enough for autumn evenings without a coat indoors.",
+    price: 158,
+    category: "dresses",
+    color: "burgundy",
+    image_url: "/products/after-hours-knit.webp",
+  },
+  {
+    id: "5a1b2c3d-a012-4c01-8d01-0123456789d2",
+    name: "Pavement Leather Sneaker",
+    description:
+      "A low-top in tumbled calfskin with a gum sole and removable insole, the city sneaker that still looks right with chinos.",
+    price: 178,
+    category: "footwear",
+    color: "white",
+    image_url: "/products/pavement-sneaker.webp",
+  },
+  {
+    id: "5a1b2c3d-a013-4c01-8d01-0123456789d3",
+    name: "Quay Chelsea Boot",
+    description:
+      "A pull-on Chelsea in burnished calf with elastic gussets and a stacked heel, equally at home with jeans or a wool trouser.",
+    price: 248,
+    category: "footwear",
+    color: "black",
+    image_url: "/products/quay-chelsea.webp",
+  },
+  {
+    id: "5a1b2c3d-a014-4c01-8d01-0123456789d4",
+    name: "Ledger Penny Loafer",
+    description:
+      "A hand-stitched penny loafer in tan leather with a leather sole, broken in by the second week and ready for years of office floors.",
+    price: 226,
+    category: "footwear",
+    color: "tan",
+    image_url: "/products/ledger-loafer.webp",
+  },
+  {
+    id: "5a1b2c3d-a015-4c01-8d01-0123456789d5",
+    name: "Plaza Ballet Flat",
+    description:
+      "A squared-toe ballet flat in buttery nappa with a cushioned footbed, made for days when heels are a rumour and walking is the plan.",
+    price: 138,
+    category: "footwear",
+    color: "black",
+    image_url: "/products/plaza-flat.webp",
+  },
+  {
+    id: "5a1b2c3d-a016-4c01-8d01-0123456789d6",
+    name: "Crossbody Leather Tote",
+    description:
+      "A structured tote in vegetable-tanned leather with a detachable strap and a laptop sleeve, sized for a workday that turns into dinner.",
+    price: 214,
+    category: "accessories",
+    color: "tan",
+    image_url: "/products/crossbody-tote.webp",
+  },
+  {
+    id: "5a1b2c3d-a017-4c01-8d01-0123456789d7",
+    name: "Narrow Italian Belt",
+    description:
+      "A thirty-millimetre belt in bridle leather with a brushed silver buckle, cut long enough to wear with high-rise jeans or a dress.",
+    price: 78,
+    category: "accessories",
+    color: "black",
+    image_url: "/products/narrow-belt.webp",
+  },
+  {
+    id: "5a1b2c3d-a018-4c01-8d01-0123456789d8",
+    name: "Meridian Wool Scarf",
+    description:
+      "A generous merino-and-cashmere scarf with fringed ends, light enough for a blazer and warm enough to wrap twice on a windy platform.",
+    price: 86,
+    category: "accessories",
+    color: "rust",
+    image_url: "/products/meridian-scarf.webp",
+  },
+  {
+    id: "5a1b2c3d-a019-4c01-8d01-0123456789d9",
+    name: "Overnight Canvas Weekender",
+    description:
+      "A forty-litre canvas weekender with leather handles and a shoe compartment, for two-night trips that do not deserve a rolling bag.",
+    price: 176,
+    category: "gear",
+    color: "olive",
+    image_url: "/products/overnight-weekender.webp",
+  },
 ];
 
 /** The text that gets embedded, richer than the description alone so that
  *  attribute-flavoured queries ("something warm in red") still match well. */
-export function toEmbeddingText(product: Product): string {
+export function toEmbeddingText(
+  product: Pick<Product, "name" | "description" | "category" | "color">,
+): string {
   return [
     product.name,
     `Category: ${product.category}.`,

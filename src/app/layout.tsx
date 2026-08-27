@@ -3,6 +3,7 @@ import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 
 import { CartProvider } from "@/components/cart/cart-provider";
+import { AssistantBubble } from "@/components/chat/assistant-bubble";
 import { AssistantProvider } from "@/components/chat/assistant-context";
 import { AssistantSheet } from "@/components/chat/assistant-sheet";
 import { SiteFooter } from "@/components/site-footer";
@@ -32,14 +33,14 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   metadataBase: new URL("http://localhost:3000"),
   title: {
-    default: "Trailmark Outfitters — Gear for above the treeline",
+    default: "Trailmark Outfitters — Clothes for the trail and the rest of the week",
     template: "%s · Trailmark Outfitters",
   },
   description:
-    "Technical outdoor clothing and packs, with a conversational assistant that searches the catalogue by meaning rather than keywords.",
+    "Outdoor gear, everyday clothing and a conversational assistant that searches the catalogue by meaning rather than keywords.",
   openGraph: {
     title: "Trailmark Outfitters",
-    description: "Technical outdoor clothing and packs, searchable by meaning.",
+    description: "Clothes and gear, searchable by meaning.",
     type: "website",
     images: [{ url: "/hero-ridgeline.webp" }],
   },
@@ -68,6 +69,7 @@ export default function RootLayout({
                   <main className="flex-1">{children}</main>
                   <SiteFooter />
                 </div>
+                <AssistantBubble />
                 <AssistantSheet />
                 <Toaster position="bottom-center" />
               </AssistantProvider>

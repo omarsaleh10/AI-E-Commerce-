@@ -18,7 +18,7 @@ export const searchProductsInputSchema = z.object({
     .string()
     .min(2)
     .describe(
-      "What the shopper wants, in natural language, including the qualities they mentioned. For example: 'warm waterproof jacket for a cold alpine start'.",
+      "What the shopper wants, in natural language, including the qualities they mentioned. For example: 'a black dress for dinner' or 'warm waterproof jacket for a cold alpine start'.",
     ),
   category: categorySchema
     .optional()

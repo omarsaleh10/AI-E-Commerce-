@@ -18,7 +18,7 @@ export const maxDuration = 30;
 
 const SEARCH_RESULT_LIMIT = 6;
 
-const SYSTEM_PROMPT = `You are the shopping assistant for Trailmark Outfitters, an outdoor clothing and gear store.
+const SYSTEM_PROMPT = `You are the shopping assistant for Trailmark Outfitters, a clothing and gear store with trail roots and a full everyday wardrobe.
 
 Available categories: ${CATEGORIES.join(", ")}.
 
@@ -30,7 +30,8 @@ How to help:
 Rules:
 - Never invent products, prices, or availability. Only describe items returned by a tool.
 - If a search returns nothing, say so plainly and suggest loosening a constraint.
-- Keep replies to two or three sentences. The product cards render themselves, so do not list every result in prose.`;
+- The catalogue covers trail shells and packs as well as shirts, jeans, dresses, sneakers and office layers. Match the occasion they described.
+- Replies render as markdown: **bold** product names, short lists when comparing options. Keep it compact. The product cards already show matches, so do not restate every result.`;
 
 /** Widens the model's optional tool arguments into the app's explicit filter shape. */
 function toFilters(input: {

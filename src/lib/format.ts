@@ -1,14 +1,28 @@
 import { type ProductFilters } from "@/lib/types";
 
-const priceFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
+const CURRENCY = { style: "currency", currency: "USD" } as const;
+
+/** Round prices read as "$329", not "$329.00". */
+const wholeFormatter = new Intl.NumberFormat("en-US", {
+  ...CURRENCY,
   minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
+/**
+ * Fractional prices need both decimals, or a price of 99.5 entered in `/admin`
+ * would render as "$99.5" and read like a truncated number.
+ */
+const centsFormatter = new Intl.NumberFormat("en-US", {
+  ...CURRENCY,
+  minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
 export function formatPrice(value: number): string {
-  return priceFormatter.format(value);
+  return Number.isInteger(value)
+    ? wholeFormatter.format(value)
+    : centsFormatter.format(value);
 }
 
 /** Human-readable chips for the active filter set, shared by the grid header

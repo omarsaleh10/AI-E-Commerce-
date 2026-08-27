@@ -5,12 +5,12 @@ import { z } from "zod";
  * Runtime environment for the Next.js app only.
  *
  * `scripts/seed.ts` deliberately does not import this module: `server-only`
- * throws outside the React Server runtime, and the seed needs the secret key,
- * which must never be reachable from a request path.
+ * throws outside the React Server runtime, so the seed parses its own copy.
  *
- * Supabase and Groq are validated independently so that a missing Groq key
- * still lets the catalogue render, and a missing database still lets the chat
- * answer from the local catalogue.
+ * Supabase, Groq, and the admin credentials are validated independently so that
+ * a missing Groq key still lets the catalogue render, a missing database still
+ * lets the chat answer from the local catalogue, and a storefront with no
+ * `ADMIN_PASSWORD` simply has no working admin route.
  */
 
 const supabaseEnvSchema = z.object({
@@ -38,6 +38,32 @@ function readSupabaseEnv(): unknown {
   };
 }
 
+/**
+ * Credentials for `/admin`. The secret key bypasses row level security, which is
+ * the only way to write to `public.products`, so it is deliberately grouped with
+ * the password that guards the route: without both, admin is unavailable rather
+ * than unprotected.
+ */
+const adminEnvSchema = z.object({
+  url: z.url(),
+  secretKey: z
+    .string()
+    .min(1, "set SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY)"),
+  password: z
+    .string()
+    .min(8, "ADMIN_PASSWORD must be at least 8 characters"),
+});
+
+function readAdminEnv(): unknown {
+  return {
+    url: process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL,
+    secretKey:
+      process.env.SUPABASE_SECRET_KEY ??
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+    password: process.env.ADMIN_PASSWORD,
+  };
+}
+
 const groqEnvSchema = z.object({
   GROQ_API_KEY: z.string().min(1, "GROQ_API_KEY is empty"),
   // Groq decommissioned the Llama 3.x chat models; check
@@ -46,6 +72,7 @@ const groqEnvSchema = z.object({
 });
 
 export type SupabaseEnv = z.infer<typeof supabaseEnvSchema>;
+export type AdminEnv = z.infer<typeof adminEnvSchema>;
 export type GroqEnv = z.infer<typeof groqEnvSchema>;
 
 function formatIssues(error: z.ZodError): string {
@@ -87,10 +114,14 @@ function lazy<T>(
 }
 
 const supabaseEnv = lazy(supabaseEnvSchema, "Supabase", readSupabaseEnv);
+const adminEnv = lazy(adminEnvSchema, "admin", readAdminEnv);
 const groqEnv = lazy(groqEnvSchema, "Groq");
 
 export const getSupabaseEnv = supabaseEnv.get;
 export const isSupabaseConfigured = supabaseEnv.isConfigured;
+
+export const getAdminEnv = adminEnv.get;
+export const isAdminConfigured = adminEnv.isConfigured;
 
 export const getGroqEnv = groqEnv.get;
 export const isGroqConfigured = groqEnv.isConfigured;

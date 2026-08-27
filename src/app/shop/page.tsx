@@ -12,17 +12,30 @@ import { isSupabaseConfigured } from "@/lib/env";
 import { loadShopParams, toProductFilters } from "@/lib/filter-params";
 import { hasActiveFilters, sortProducts } from "@/lib/filter-products";
 import { CATEGORY_LINKS } from "@/lib/nav";
-import { fetchProducts } from "@/lib/products";
+import { fetchProducts, searchProducts } from "@/lib/products";
 import { type Product } from "@/lib/types";
 
 const MIGRATION_STEPS = [
   "In the Supabase dashboard, open SQL Editor and run supabase/01_schema.sql.",
   "Run supabase/02_match_products.sql the same way.",
+  "If the table already existed, also run supabase/03_add_dresses.sql.",
   "Add SUPABASE_SECRET_KEY to .env.local, then run: npm run seed",
 ] as const;
 
-/** Facets come from the seed source, which is also what the database holds. */
-const FACET_COLORS = [...new Set(CATALOGUE.map((product) => product.color))];
+const SEED_COLORS = CATALOGUE.map((product) => product.color);
+
+/**
+ * The seed colours are always offered; colours introduced by `/admin` join them
+ * as soon as a product wearing one is on the page, so a new colour is filterable
+ * without a redeploy.
+ */
+function facetColors(products: readonly Product[]): string[] {
+  // Set order keeps the seed colours where they have always been and appends
+  // any newcomers.
+  return [
+    ...new Set([...SEED_COLORS, ...products.map((product) => product.color)]),
+  ];
+}
 
 function titleFor(category: string | null): string {
   if (category === null) return "All gear";
@@ -34,7 +47,11 @@ export async function generateMetadata({
 }: {
   searchParams: Promise<SearchParams>;
 }): Promise<Metadata> {
-  const { category } = await loadShopParams(searchParams);
+  const { category, q } = await loadShopParams(searchParams);
+  const query = q?.trim() ?? "";
+  if (query.length >= 2) {
+    return { title: `Results for “${query}”` };
+  }
   return { title: titleFor(category) };
 }
 
@@ -45,20 +62,30 @@ export default async function ShopPage({
 }) {
   const params = await loadShopParams(searchParams);
   const filters = toProductFilters(params);
+  const query = params.q?.trim() ?? "";
+  const hasQuery = query.length >= 2;
 
   let products: Product[] = [];
   let queryError: string | null = null;
 
   try {
-    products = sortProducts(await fetchProducts(filters), params.sort);
+    products = sortProducts(
+      hasQuery
+        ? await searchProducts({ query, filters, limit: 20 })
+        : await fetchProducts(filters),
+      params.sort,
+    );
   } catch (error) {
     // A configured-but-unmigrated database is a setup state, not a crash.
     queryError = error instanceof Error ? error.message : String(error);
   }
 
+  const colors = facetColors(products);
+
   const needsSeed =
     queryError === null &&
     products.length === 0 &&
+    !hasQuery &&
     !hasActiveFilters(filters) &&
     isSupabaseConfigured();
 
@@ -72,14 +99,16 @@ export default async function ShopPage({
             </Link>
           </li>
           <li aria-hidden="true">/</li>
-          <li className="text-foreground">{titleFor(params.category)}</li>
+          <li className="text-foreground">
+            {hasQuery ? `Search` : titleFor(params.category)}
+          </li>
         </ol>
       </nav>
 
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1.5">
           <h1 className="font-display text-3xl font-semibold sm:text-4xl">
-            {titleFor(params.category)}
+            {hasQuery ? `Results for “${query}”` : titleFor(params.category)}
           </h1>
           <p className="text-sm text-muted-foreground">
             {products.length === 1
@@ -89,7 +118,7 @@ export default async function ShopPage({
         </div>
 
         <div className="flex items-center gap-2">
-          <FilterSheet colors={FACET_COLORS} />
+          <FilterSheet colors={colors} />
           <SortSelect />
         </div>
       </header>
@@ -97,7 +126,7 @@ export default async function ShopPage({
       <div className="flex gap-10">
         <aside className="hidden w-52 shrink-0 lg:block">
           <div className="sticky top-32">
-            <FilterRail colors={FACET_COLORS} />
+            <FilterRail colors={colors} />
           </div>
         </aside>
 
@@ -116,7 +145,18 @@ export default async function ShopPage({
               steps={["Add SUPABASE_SECRET_KEY to .env.local", "Run: npm run seed"]}
             />
           ) : (
-            <ProductGrid products={products} priorityCount={4} />
+            <ProductGrid
+              products={products}
+              priorityCount={4}
+              emptyTitle={
+                hasQuery ? `No matches for “${query}”` : undefined
+              }
+              emptyDescription={
+                hasQuery
+                  ? "Try a looser description, or clear the search and browse by category."
+                  : undefined
+              }
+            />
           )}
         </div>
       </div>

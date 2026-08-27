@@ -16,7 +16,14 @@ const SWATCHES: Record<string, string> = {
   yellow: "#e0b64a",
   orange: "#c2703a",
   burgundy: "#6d2f3c",
+  cream: "#e8dcc8",
+  charcoal: "#3a3835",
+  indigo: "#3d4a6b",
+  rust: "#9a5a32",
 };
+
+/** Offered as suggestions in the admin form; the column itself is free text. */
+export const KNOWN_COLORS = Object.keys(SWATCHES);
 
 export function swatchFor(color: string): string {
   return SWATCHES[color.toLowerCase()] ?? "#b6b2ab";

@@ -10,6 +10,7 @@ export const CATEGORIES = [
   "jackets",
   "tops",
   "pants",
+  "dresses",
   "footwear",
   "accessories",
   "gear",
