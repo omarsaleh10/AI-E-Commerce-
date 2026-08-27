@@ -18,12 +18,21 @@ export function ThemeToggle() {
 
   const isDark = resolvedTheme === "dark";
 
+  // aria-label must match on the server and the first client render. The icon
+  // already waits for `mounted`; the label has to as well, or a dark-mode user
+  // hydrates "Switch to light theme" over the server's "Switch to dark theme".
   return (
     <Button
       variant="ghost"
       size="icon"
       onClick={() => setTheme(isDark ? "light" : "dark")}
-      aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-label={
+        !mounted
+          ? "Toggle theme"
+          : isDark
+            ? "Switch to light theme"
+            : "Switch to dark theme"
+      }
     >
       {mounted ? (
         isDark ? (

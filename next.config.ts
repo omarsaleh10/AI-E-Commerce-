@@ -8,8 +8,10 @@ const nextConfig: NextConfig = {
   // outside the bundler graph or the .node binaries fail to resolve at runtime.
   serverExternalPackages: ["@huggingface/transformers", "onnxruntime-node"],
   images: {
-    // Product art ships from public/, so no remote patterns are needed.
-    formats: ["image/avif", "image/webp"],
+    // Product art already ships as WebP. Asking the optimiser to also emit
+    // AVIF produced corrupt files for some sources (Alpine Shell at w=640,
+    // Basalt Softshell at w=384), which show as a broken image on refresh.
+    formats: ["image/webp"],
   },
 };
 

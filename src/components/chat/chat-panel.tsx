@@ -108,8 +108,8 @@ export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
                       key={key}
                       className={
                         message.role === "user"
-                          ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm text-primary-foreground"
-                          : "text-sm leading-relaxed whitespace-pre-wrap"
+                          ? "ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm break-words text-primary-foreground"
+                          : "text-sm leading-relaxed break-words whitespace-pre-wrap"
                       }
                     >
                       {part.text}

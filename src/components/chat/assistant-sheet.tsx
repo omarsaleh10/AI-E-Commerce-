@@ -16,8 +16,8 @@ export function AssistantSheet() {
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent className="w-full gap-0 sm:max-w-lg">
-        <SheetHeader className="border-b">
+      <SheetContent className="w-full gap-0 overflow-hidden data-[side=right]:w-full data-[side=right]:sm:max-w-xl data-[side=right]:lg:max-w-2xl sm:max-w-xl lg:max-w-2xl">
+        <SheetHeader className="shrink-0 border-b pr-12">
           <SheetTitle className="font-display flex items-center gap-2 text-lg">
             <Sparkles className="size-4 text-primary" />
             Shopping assistant
