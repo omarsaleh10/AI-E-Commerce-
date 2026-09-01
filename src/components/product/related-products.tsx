@@ -4,11 +4,17 @@ import { relatedProducts } from "@/lib/products";
 import { type Product } from "@/lib/types";
 
 /**
- * Streamed in behind Suspense: finding neighbours means embedding the product
- * text, which is slower than the rest of the page and should not block it.
+ * Streamed in behind Suspense. Neighbours come from stored pgvector similarity,
+ * so this should resolve in one SQL round-trip rather than loading a model.
  */
 export async function RelatedProducts({ product }: { product: Product }) {
-  const related = await relatedProducts(product, 4);
+  let related: Awaited<ReturnType<typeof relatedProducts>> = [];
+
+  try {
+    related = await relatedProducts(product, 4);
+  } catch {
+    return null;
+  }
 
   if (related.length === 0) return null;
 

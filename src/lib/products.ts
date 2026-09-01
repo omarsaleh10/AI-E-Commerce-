@@ -1,11 +1,16 @@
 import "server-only";
 
 import { CATALOGUE, toEmbeddingText } from "@/lib/catalogue";
-import { embed, embedAll } from "@/lib/embeddings";
+import { canAttemptQueryEmbed, tryEmbed, embedAll } from "@/lib/embeddings";
 import { isSupabaseConfigured } from "@/lib/env";
 import { filterProducts } from "@/lib/filter-products";
+import { rankByLexicalMatch } from "@/lib/lexical-search";
 import { findBySlug } from "@/lib/slug";
-import { matchProducts, selectProducts } from "@/lib/supabase";
+import {
+  matchProducts,
+  matchRelatedProducts,
+  selectProducts,
+} from "@/lib/supabase";
 import {
   EMPTY_FILTERS,
   type Product,
@@ -20,6 +25,11 @@ import {
  * in-process vector search, so the storefront and the assistant both stay fully
  * functional with nothing but a Groq key. Once credentials exist, every call
  * transparently goes to Postgres instead.
+ *
+ * On Vercel, query embeddings cannot use Transformers.js (native ONNX hangs).
+ * Search then tries Hugging Face (`HF_TOKEN`) and falls back to keyword matching
+ * so the navbar and assistant always return. Related products never embed: they
+ * compare stored vectors in Postgres.
  */
 
 const SIMILARITY_THRESHOLD = 0.15;
@@ -59,6 +69,46 @@ function cosineSimilarity(a: readonly number[], b: readonly number[]): number {
   return total;
 }
 
+function asScored(
+  products: readonly Product[],
+  similarity: number,
+): ScoredProduct[] {
+  return products.map((product) => ({ ...product, similarity }));
+}
+
+async function searchLocal({
+  query,
+  filters,
+  limit,
+}: {
+  query: string;
+  filters: ProductFilters;
+  limit: number;
+}): Promise<ScoredProduct[]> {
+  const filtered = filterProducts(CATALOGUE, { ...filters, ids: null });
+
+  // Never load the local catalogue embedder on Vercel (onnxruntime-node hangs).
+  if (process.env.VERCEL === "1") {
+    return rankByLexicalMatch(filtered, query, limit);
+  }
+
+  const queryVector = await tryEmbed(query);
+  if (!queryVector) {
+    return rankByLexicalMatch(filtered, query, limit);
+  }
+
+  const vectors = await getCatalogueVectors();
+  const scored: ScoredProduct[] = CATALOGUE.map((product, index) => ({
+    ...product,
+    similarity: cosineSimilarity(queryVector, vectors[index] ?? []),
+  }));
+
+  return filterProducts(scored, { ...filters, ids: null })
+    .filter((product) => product.similarity >= SIMILARITY_THRESHOLD)
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, limit);
+}
+
 export async function searchProducts({
   query,
   filters = EMPTY_FILTERS,
@@ -68,40 +118,74 @@ export async function searchProducts({
   filters?: ProductFilters;
   limit?: number;
 }): Promise<ScoredProduct[]> {
-  if (isSupabaseConfigured()) {
-    return matchProducts({ query, filters, limit });
+  if (!isSupabaseConfigured()) {
+    return searchLocal({ query, filters, limit });
   }
 
-  const [queryVector, vectors] = await Promise.all([
-    embed(query),
-    getCatalogueVectors(),
-  ]);
+  const queryVector = canAttemptQueryEmbed() ? await tryEmbed(query) : null;
+  if (queryVector) {
+    try {
+      return await matchProducts({
+        embedding: queryVector,
+        filters,
+        limit,
+      });
+    } catch {
+      // RPC or vector mismatch: still answer with keywords.
+    }
+  }
 
-  const scored: ScoredProduct[] = CATALOGUE.map((product, index) => ({
-    ...product,
-    similarity: cosineSimilarity(queryVector, vectors[index] ?? []),
-  }));
-
-  // `ids` is a *result* of searching, never an input to it.
-  return filterProducts(scored, { ...filters, ids: null })
-    .filter((product) => product.similarity >= SIMILARITY_THRESHOLD)
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, limit);
+  const catalogue = await selectProducts({ ...filters, ids: null });
+  return rankByLexicalMatch(catalogue, query, limit);
 }
 
 /**
- * "You might also like" is the same vector search, seeded with the product's own
- * descriptive text rather than a shopper's question, so neighbours are found by
- * meaning instead of by shared category.
+ * "You might also like" compares stored product vectors in Postgres. That is a
+ * single SQL round-trip and does not load an embedding model.
  */
 export async function relatedProducts(
   product: Product,
   limit = 4,
 ): Promise<ScoredProduct[]> {
-  const matches = await searchProducts({
-    query: toEmbeddingText(product),
-    limit: limit + 1,
-  });
+  if (isSupabaseConfigured()) {
+    try {
+      const neighbours = await matchRelatedProducts(product.id, limit);
+      if (neighbours.length > 0) return neighbours;
+    } catch {
+      // Function missing or embeddings null: same-category fallback below.
+    }
 
-  return matches.filter((match) => match.id !== product.id).slice(0, limit);
+    const siblings = await selectProducts({
+      ...EMPTY_FILTERS,
+      category: product.category,
+    });
+    const fromCategory = siblings
+      .filter((item) => item.id !== product.id)
+      .slice(0, limit);
+    if (fromCategory.length > 0) return asScored(fromCategory, 0.5);
+
+    const rest = (await selectProducts(EMPTY_FILTERS))
+      .filter((item) => item.id !== product.id)
+      .slice(0, limit);
+    return asScored(rest, 0.4);
+  }
+
+  if (process.env.VERCEL !== "1") {
+    const matches = await searchLocal({
+      query: toEmbeddingText(product),
+      filters: EMPTY_FILTERS,
+      limit: limit + 1,
+    });
+    const neighbours = matches
+      .filter((match) => match.id !== product.id)
+      .slice(0, limit);
+    if (neighbours.length > 0) return neighbours;
+  }
+
+  return asScored(
+    CATALOGUE.filter(
+      (item) => item.id !== product.id && item.category === product.category,
+    ).slice(0, limit),
+    0.5,
+  );
 }

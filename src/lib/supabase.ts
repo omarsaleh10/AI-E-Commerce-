@@ -3,7 +3,6 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
-import { embed } from "@/lib/embeddings";
 import { getSupabaseEnv } from "@/lib/env";
 import {
   productSchema,
@@ -54,16 +53,16 @@ export async function selectProducts(
 
 /** Vector similarity search via the `match_products` RPC. */
 export async function matchProducts({
-  query,
+  embedding,
   filters,
   limit,
 }: {
-  query: string;
+  embedding: number[];
   filters: ProductFilters;
   limit: number;
 }): Promise<ScoredProduct[]> {
   const { data, error } = await getClient().rpc("match_products", {
-    query_embedding: await embed(query),
+    query_embedding: embedding,
     match_count: limit,
     filter_category: filters.category,
     filter_color: filters.color,
@@ -74,6 +73,29 @@ export async function matchProducts({
   if (error) {
     throw new Error(
       `match_products failed: ${error.message}. Did you run supabase/02_match_products.sql?`,
+    );
+  }
+
+  return z.array(scoredProductSchema).parse(data);
+}
+
+/**
+ * Neighbours from a product's stored embedding. No query-time model.
+ * Requires supabase/06_match_related_products.sql.
+ */
+export async function matchRelatedProducts(
+  sourceId: string,
+  limit: number,
+): Promise<ScoredProduct[]> {
+  const { data, error } = await getClient().rpc("match_related_products", {
+    source_id: sourceId,
+    match_count: limit,
+    similarity_threshold: 0.15,
+  });
+
+  if (error) {
+    throw new Error(
+      `match_related_products failed: ${error.message}. Did you run supabase/06_match_related_products.sql?`,
     );
   }
 

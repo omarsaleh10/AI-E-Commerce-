@@ -1,12 +1,18 @@
 import { z } from "zod";
+import { unstable_cache } from "next/cache";
 
 import { searchProducts } from "@/lib/products";
 import { scoredProductSchema } from "@/lib/types";
 
-// Same constraint as /api/chat: the embedder loads onnxruntime-node.
-export const maxDuration = 60;
+export const maxDuration = 30;
 
 const querySchema = z.string().trim().min(2).max(120);
+
+const cachedSearch = unstable_cache(
+  async (query: string) => searchProducts({ query, limit: 6 }),
+  ["navbar-search"],
+  { revalidate: 120 },
+);
 
 /**
  * Live suggestions for the navbar search. The shop page runs the same
@@ -21,13 +27,17 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json({ query: raw.trim(), products: [] });
   }
 
-  const products = await searchProducts({
-    query: parsed.data,
-    limit: 6,
-  });
+  try {
+    const products = await cachedSearch(parsed.data);
 
-  return Response.json({
-    query: parsed.data,
-    products: z.array(scoredProductSchema).parse(products),
-  });
+    return Response.json({
+      query: parsed.data,
+      products: z.array(scoredProductSchema).parse(products),
+    });
+  } catch {
+    return Response.json(
+      { query: parsed.data, products: [] },
+      { status: 503 },
+    );
+  }
 }

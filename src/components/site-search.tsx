@@ -34,7 +34,9 @@ export function SiteSearch() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ScoredProduct[]>([]);
-  const [status, setStatus] = useState<"idle" | "loading" | "ready">("idle");
+  const [status, setStatus] = useState<
+    "idle" | "loading" | "ready" | "error"
+  >("idle");
   const [shortcut, setShortcut] = useState("⌘K");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -72,14 +74,20 @@ export function SiteSearch() {
     }
 
     const controller = new AbortController();
+    let requestTimeout: number | undefined;
     const timer = window.setTimeout(() => {
       setStatus("loading");
       signalBusy();
+
+      requestTimeout = window.setTimeout(() => {
+        controller.abort("timeout");
+      }, 12_000);
 
       void fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
         signal: controller.signal,
       })
         .then(async (response) => {
+          if (requestTimeout !== undefined) window.clearTimeout(requestTimeout);
           if (!response.ok) throw new Error("Search failed");
           const body: unknown = await response.json();
           const products = scoredProductSchema
@@ -94,11 +102,12 @@ export function SiteSearch() {
           signalIdle();
         })
         .catch((error: unknown) => {
+          if (requestTimeout !== undefined) window.clearTimeout(requestTimeout);
           if (error instanceof DOMException && error.name === "AbortError") {
-            return;
+            if (controller.signal.reason !== "timeout") return;
           }
           setResults([]);
-          setStatus("ready");
+          setStatus("error");
           signalIdle();
         });
     }, 280);
@@ -106,6 +115,7 @@ export function SiteSearch() {
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      if (requestTimeout !== undefined) window.clearTimeout(requestTimeout);
     };
   }, [query]);
 
@@ -188,10 +198,14 @@ export function SiteSearch() {
                 </li>
               ))}
             </ul>
+          ) : status === "error" ? (
+            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+              Search did not finish. Try again, or press Enter to browse the shop.
+            </p>
           ) : status !== "ready" ? (
             <p className="flex flex-col items-center gap-3 px-3 py-8 text-center text-sm text-muted-foreground">
               <TrailBlazes />
-              Searching by meaning…
+              Searching the catalogue…
             </p>
           ) : results.length === 0 ? (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">

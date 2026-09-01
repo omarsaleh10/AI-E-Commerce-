@@ -12,8 +12,6 @@ import { getGroqEnv, isGroqConfigured } from "@/lib/env";
 import { fetchProducts, searchProducts } from "@/lib/products";
 import { CATEGORIES, EMPTY_FILTERS, type ProductFilters } from "@/lib/types";
 
-// Node runtime (the default) is required: the embedder loads onnxruntime-node,
-// which cannot run on the edge.
 export const maxDuration = 60;
 
 const SEARCH_RESULT_LIMIT = 6;
@@ -94,13 +92,16 @@ export async function POST(request: Request): Promise<Response> {
           query,
           ...constraints
         }): Promise<SearchProductsOutput> => {
-          const products = await searchProducts({
-            query,
-            filters: toFilters(constraints),
-            limit: SEARCH_RESULT_LIMIT,
-          });
-
-          return { query, products };
+          try {
+            const products = await searchProducts({
+              query,
+              filters: toFilters(constraints),
+              limit: SEARCH_RESULT_LIMIT,
+            });
+            return { query, products };
+          } catch {
+            return { query, products: [] };
+          }
         },
       }),
 

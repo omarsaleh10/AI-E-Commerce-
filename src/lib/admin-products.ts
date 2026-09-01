@@ -4,7 +4,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { toEmbeddingText } from "@/lib/catalogue";
-import { embed } from "@/lib/embeddings";
+import { tryEmbed } from "@/lib/embeddings";
 import { getAdminEnv } from "@/lib/env";
 import { type ProductInput } from "@/lib/product-form";
 import { productSchema, type Product } from "@/lib/types";
@@ -50,11 +50,12 @@ export async function listProductsForAdmin(): Promise<Product[]> {
 }
 
 /**
- * The embedding is written in the same statement as the row, so a product is
- * never visible to the grid while still invisible to semantic search.
+ * The embedding is written in the same statement as the row when one is
+ * available. On Vercel without `HF_TOKEN`, the vector is omitted so the save
+ * still succeeds; the product remains visible in the grid.
  */
 async function toRow(input: ProductInput) {
-  return { ...input, embedding: await embed(toEmbeddingText(input)) };
+  return { ...input, embedding: await tryEmbed(toEmbeddingText(input)) };
 }
 
 export async function insertProduct(input: ProductInput): Promise<Product> {
