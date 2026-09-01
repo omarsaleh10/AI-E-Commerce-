@@ -7,6 +7,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { saveProductAction } from "@/app/admin/actions";
+import { TrailFormPending } from "@/components/trail-loader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { KNOWN_COLORS, swatchFor } from "@/lib/colors";
@@ -129,6 +130,7 @@ export function ProductForm({
 
   return (
     <form action={formAction} className="space-y-6 rounded-xl border p-5 sm:p-6">
+      <TrailFormPending />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-display text-xl font-semibold">
           {editing ? `Editing ${product.name}` : "Add a product"}

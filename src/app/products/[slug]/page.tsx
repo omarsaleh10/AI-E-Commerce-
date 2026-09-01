@@ -10,6 +10,7 @@ import {
   RelatedProducts,
   RelatedProductsSkeleton,
 } from "@/components/product/related-products";
+import { WishlistButton } from "@/components/wishlist/wishlist-button";
 import { swatchFor } from "@/lib/colors";
 import { formatPrice } from "@/lib/format";
 import { CATEGORY_LINKS, categoryHref } from "@/lib/nav";
@@ -111,13 +112,16 @@ export default async function ProductPage({
             {product.description}
           </p>
 
-          <div className="flex items-center gap-2.5">
-            <span
-              className="size-6 rounded-full border"
-              style={{ backgroundColor: swatchFor(product.color) }}
-              aria-hidden="true"
-            />
-            <span className="text-sm capitalize">{product.color}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="size-6 rounded-full border"
+                style={{ backgroundColor: swatchFor(product.color) }}
+                aria-hidden="true"
+              />
+              <span className="text-sm capitalize">{product.color}</span>
+            </div>
+            <WishlistButton product={product} />
           </div>
 
           <AddToCartForm product={product} />

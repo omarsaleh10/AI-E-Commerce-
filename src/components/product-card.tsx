@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { AddToCartButton } from "@/components/cart/add-to-cart-button";
+import { WishlistButton } from "@/components/wishlist/wishlist-button";
 import { formatPrice } from "@/lib/format";
 import { toSlug } from "@/lib/slug";
 import { type Product } from "@/lib/types";
@@ -24,6 +25,10 @@ export function ProductCard({
           sizes="(min-width: 1280px) 22vw, (min-width: 768px) 30vw, 50vw"
           className="object-cover transition-transform duration-500 ease-out group-hover/product:scale-[1.04]"
         />
+
+        <div className="absolute top-2.5 left-2.5 z-20 opacity-0 transition-opacity duration-200 group-hover/product:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
+          <WishlistButton product={product} />
+        </div>
 
         {/* Sits above the stretched link so the quick-add stays clickable. */}
         <div className="absolute right-2.5 bottom-2.5 z-20 opacity-0 transition-opacity duration-200 group-hover/product:opacity-100 focus-within:opacity-100 max-sm:opacity-100">

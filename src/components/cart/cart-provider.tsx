@@ -7,27 +7,31 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
+  useState,
 } from "react";
-import { z } from "zod";
+import { toast } from "sonner";
 
-import { productSchema, type Product } from "@/lib/types";
+import {
+  clearGuestCart,
+  fetchSignedInCart,
+  mergeGuestIntoSignedIn,
+  persistSignedInCart,
+  readGuestCart,
+  writeGuestCart,
+  type CartLine,
+} from "@/lib/cart-storage";
+import { cartLineKey, defaultSizeFor } from "@/lib/sizes";
+import { createBrowserSupabase } from "@/lib/supabase/browser";
+import { type Product } from "@/lib/types";
 
-const STORAGE_KEY = "trailmark.cart.v1";
-
-const cartLineSchema = z.object({
-  product: productSchema,
-  quantity: z.number().int().min(1).max(99),
-});
-
-const storedCartSchema = z.array(cartLineSchema);
-
-export type CartLine = z.infer<typeof cartLineSchema>;
+export type { CartLine };
 
 type CartAction =
   | { type: "hydrate"; lines: CartLine[] }
-  | { type: "add"; product: Product; quantity: number }
-  | { type: "setQuantity"; id: string; quantity: number }
-  | { type: "remove"; id: string }
+  | { type: "add"; product: Product; quantity: number; size: string }
+  | { type: "setQuantity"; key: string; quantity: number }
+  | { type: "remove"; key: string }
   | { type: "clear" };
 
 function reducer(lines: CartLine[], action: CartAction): CartLine[] {
@@ -36,14 +40,20 @@ function reducer(lines: CartLine[], action: CartAction): CartLine[] {
       return action.lines;
 
     case "add": {
-      const existing = lines.find((line) => line.product.id === action.product.id);
+      const key = cartLineKey(action.product.id, action.size);
+      const existing = lines.find(
+        (line) => cartLineKey(line.product.id, line.size) === key,
+      );
 
       if (!existing) {
-        return [...lines, { product: action.product, quantity: action.quantity }];
+        return [
+          ...lines,
+          { product: action.product, quantity: action.quantity, size: action.size },
+        ];
       }
 
       return lines.map((line) =>
-        line.product.id === action.product.id
+        cartLineKey(line.product.id, line.size) === key
           ? { ...line, quantity: Math.min(99, line.quantity + action.quantity) }
           : line,
       );
@@ -51,16 +61,20 @@ function reducer(lines: CartLine[], action: CartAction): CartLine[] {
 
     case "setQuantity":
       if (action.quantity < 1) {
-        return lines.filter((line) => line.product.id !== action.id);
+        return lines.filter(
+          (line) => cartLineKey(line.product.id, line.size) !== action.key,
+        );
       }
       return lines.map((line) =>
-        line.product.id === action.id
+        cartLineKey(line.product.id, line.size) === action.key
           ? { ...line, quantity: Math.min(99, action.quantity) }
           : line,
       );
 
     case "remove":
-      return lines.filter((line) => line.product.id !== action.id);
+      return lines.filter(
+        (line) => cartLineKey(line.product.id, line.size) !== action.key,
+      );
 
     case "clear":
       return [];
@@ -71,9 +85,10 @@ type CartValue = {
   lines: CartLine[];
   count: number;
   subtotal: number;
-  add: (product: Product, quantity?: number) => void;
-  setQuantity: (id: string, quantity: number) => void;
-  remove: (id: string) => void;
+  synced: boolean;
+  add: (product: Product, quantity?: number, size?: string) => void;
+  setQuantity: (key: string, quantity: number) => void;
+  remove: (key: string) => void;
   clear: () => void;
 };
 
@@ -81,39 +96,119 @@ const CartContext = createContext<CartValue | null>(null);
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [lines, dispatch] = useReducer(reducer, []);
+  const [synced, setSynced] = useState(false);
+  const hydrated = useRef(false);
+  const dirty = useRef(false);
+  const skipGuestWrite = useRef(false);
 
-  // Start empty so server and client markup agree, then adopt storage on mount.
   useEffect(() => {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return;
+    const supabase = createBrowserSupabase();
 
-    try {
-      const parsed = storedCartSchema.safeParse(JSON.parse(raw));
-      if (parsed.success) dispatch({ type: "hydrate", lines: parsed.data });
-    } catch {
-      window.localStorage.removeItem(STORAGE_KEY);
+    if (supabase === null) {
+      dispatch({ type: "hydrate", lines: readGuestCart() });
+      hydrated.current = true;
+      return;
     }
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      void (async () => {
+        if (session === null) {
+          skipGuestWrite.current = true;
+          dirty.current = false;
+          hydrated.current = true;
+          setSynced(false);
+          dispatch({ type: "hydrate", lines: readGuestCart() });
+          return;
+        }
+
+        if (event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+          setSynced(true);
+          hydrated.current = true;
+          return;
+        }
+
+        const guest =
+          event === "INITIAL_SESSION" || event === "SIGNED_IN"
+            ? readGuestCart()
+            : [];
+
+        try {
+          const next =
+            guest.length > 0
+              ? await mergeGuestIntoSignedIn(guest)
+              : ((await fetchSignedInCart()) ?? []);
+          dirty.current = false;
+          dispatch({ type: "hydrate", lines: next });
+          setSynced(true);
+
+          if (event === "SIGNED_IN" && guest.length > 0) {
+            toast("Your cart was saved to your account");
+          }
+        } catch {
+          dirty.current = false;
+          dispatch({ type: "hydrate", lines: readGuestCart() });
+          setSynced(false);
+        }
+
+        hydrated.current = true;
+      })();
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(lines));
-  }, [lines]);
+    if (!hydrated.current) return;
 
-  const add = useCallback((product: Product, quantity = 1) => {
-    dispatch({ type: "add", product, quantity });
+    if (skipGuestWrite.current) {
+      skipGuestWrite.current = false;
+      return;
+    }
+
+    if (synced) {
+      if (!dirty.current) return;
+      dirty.current = false;
+      void persistSignedInCart(lines).catch(() => {
+        /* keep the optimistic cart; the next mutation retries */
+      });
+      return;
+    }
+
+    writeGuestCart(lines);
+  }, [lines, synced]);
+
+  const add = useCallback(
+    (product: Product, quantity = 1, size?: string) => {
+      dirty.current = true;
+      dispatch({
+        type: "add",
+        product,
+        quantity,
+        size: size ?? defaultSizeFor(product.category),
+      });
+    },
+    [],
+  );
+
+  const setQuantity = useCallback((key: string, quantity: number) => {
+    dirty.current = true;
+    dispatch({ type: "setQuantity", key, quantity });
   }, []);
 
-  const setQuantity = useCallback((id: string, quantity: number) => {
-    dispatch({ type: "setQuantity", id, quantity });
-  }, []);
-
-  const remove = useCallback((id: string) => {
-    dispatch({ type: "remove", id });
+  const remove = useCallback((key: string) => {
+    dirty.current = true;
+    dispatch({ type: "remove", key });
   }, []);
 
   const clear = useCallback(() => {
+    dirty.current = true;
     dispatch({ type: "clear" });
-  }, []);
+    if (!synced) clearGuestCart();
+  }, [synced]);
 
   const value = useMemo<CartValue>(() => {
     return {
@@ -123,12 +218,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         (total, line) => total + line.product.price * line.quantity,
         0,
       ),
+      synced,
       add,
       setQuantity,
       remove,
       clear,
     };
-  }, [lines, add, setQuantity, remove, clear]);
+  }, [lines, synced, add, setQuantity, remove, clear]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

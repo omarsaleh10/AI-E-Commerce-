@@ -1,11 +1,13 @@
 "use client";
 
-import { ArrowRight, Loader2, Search } from "lucide-react";
+import { ArrowRight, Search } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { TrailBlazes } from "@/components/trail-blazes";
+import { signalBusy, signalIdle } from "@/components/trail-loader";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -65,12 +67,14 @@ export function SiteSearch() {
     if (trimmed.length < MIN_QUERY) {
       setResults([]);
       setStatus("idle");
+      signalIdle();
       return;
     }
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setStatus("loading");
+      signalBusy();
 
       void fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
         signal: controller.signal,
@@ -87,6 +91,7 @@ export function SiteSearch() {
             );
           setResults(products);
           setStatus("ready");
+          signalIdle();
         })
         .catch((error: unknown) => {
           if (error instanceof DOMException && error.name === "AbortError") {
@@ -94,6 +99,7 @@ export function SiteSearch() {
           }
           setResults([]);
           setStatus("ready");
+          signalIdle();
         });
     }, 280);
 
@@ -159,9 +165,7 @@ export function SiteSearch() {
             <button type="submit" className="sr-only">
               Search
             </button>
-            {status === "loading" && (
-              <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
-            )}
+            {status === "loading" && <TrailBlazes size="sm" />}
           </div>
         </form>
 
@@ -185,7 +189,8 @@ export function SiteSearch() {
               ))}
             </ul>
           ) : status !== "ready" ? (
-            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+            <p className="flex flex-col items-center gap-3 px-3 py-8 text-center text-sm text-muted-foreground">
+              <TrailBlazes />
               Searching by meaning…
             </p>
           ) : results.length === 0 ? (

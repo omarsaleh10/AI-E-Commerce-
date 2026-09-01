@@ -1,10 +1,12 @@
 import Link from "next/link";
 
+import { AuthStatus } from "@/components/auth/auth-status";
 import { CartSheet } from "@/components/cart/cart-sheet";
 import { AssistantIconTrigger } from "@/components/chat/assistant-trigger";
 import { MobileNav } from "@/components/mobile-nav";
 import { SiteSearch } from "@/components/site-search";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { WishlistSheet } from "@/components/wishlist/wishlist-sheet";
 import { CATEGORY_LINKS, categoryHref } from "@/lib/nav";
 
 export function SiteHeader() {
@@ -46,6 +48,8 @@ export function SiteHeader() {
           <SiteSearch />
           <AssistantIconTrigger />
           <ThemeToggle />
+          <AuthStatus />
+          <WishlistSheet />
           <CartSheet />
         </div>
       </div>

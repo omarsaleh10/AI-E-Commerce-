@@ -7,6 +7,7 @@ import { useActionState, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { deleteProductAction, type DeleteState } from "@/app/admin/actions";
+import { TrailFormPending } from "@/components/trail-loader";
 import { Button } from "@/components/ui/button";
 import { swatchFor } from "@/lib/colors";
 import { formatPrice } from "@/lib/format";
@@ -43,6 +44,7 @@ function DeleteButton({ product }: { product: Product }) {
 
   return (
     <form action={formAction} className="flex items-center gap-1">
+      <TrailFormPending />
       <input type="hidden" name="id" value={product.id} />
       <Button type="submit" variant="destructive" size="sm" disabled={pending}>
         {pending ? "Deleting…" : "Confirm"}

@@ -2,12 +2,14 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { ArrowUp, Loader2, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowUp, Search, SlidersHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { AssistantMarkdown } from "@/components/chat/assistant-markdown";
 import { ProductCarousel } from "@/components/chat/product-carousel";
+import { useSearchMemory } from "@/components/search/search-memory-provider";
+import { TrailBlazes } from "@/components/trail-blazes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -34,10 +36,25 @@ export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
 
   const router = useRouter();
   const appliedToolCalls = useRef<Set<string>>(new Set());
+  const recordedSearches = useRef<Set<string>>(new Set());
+  const { remember } = useSearchMemory();
   const bottomAnchor = useRef<HTMLDivElement | null>(null);
 
   const busy = status === "submitted" || status === "streaming";
   const lastMessageId = messages.at(-1)?.id;
+
+  useEffect(() => {
+    for (const message of messages) {
+      for (const part of message.parts) {
+        if (part.type !== "tool-search_products") continue;
+        if (part.state !== "output-available") continue;
+        if (recordedSearches.current.has(part.toolCallId)) continue;
+
+        recordedSearches.current.add(part.toolCallId);
+        remember(part.output.query, "assistant");
+      }
+    }
+  }, [messages, remember]);
 
   useEffect(() => {
     for (const message of messages) {
@@ -140,7 +157,7 @@ export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
                         key={key}
                         className="flex items-center gap-1.5 text-xs text-muted-foreground"
                       >
-                        <Loader2 className="size-3 animate-spin" />
+                        <TrailBlazes size="sm" />
                         Searching the catalogue…
                       </p>
                     );
@@ -197,7 +214,7 @@ export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
 
           {status === "submitted" && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 className="size-3 animate-spin" />
+              <TrailBlazes size="sm" />
               Thinking…
             </p>
           )}

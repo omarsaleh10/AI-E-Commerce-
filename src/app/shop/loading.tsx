@@ -1,9 +1,13 @@
+import { TrailBlazes } from "@/components/trail-blazes";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function ShopLoading() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
-      <Skeleton className="mb-6 h-3 w-32" />
+      <div className="mb-6 flex items-center gap-3">
+        <TrailBlazes size="sm" />
+        <Skeleton className="h-3 w-32" />
+      </div>
 
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-2">

@@ -25,8 +25,8 @@ const supabaseEnvSchema = z.object({
  * hands you works without edits.
  *
  * The publishable key is safe to expose by design — row level security, not
- * secrecy, is what protects the data — but it is still only read server-side
- * here.
+ * secrecy, is what protects the data. Catalogue reads still happen server-side.
+ * Shopper Auth uses the same key from the browser via `@supabase/ssr`.
  */
 function readSupabaseEnv(): unknown {
   return {

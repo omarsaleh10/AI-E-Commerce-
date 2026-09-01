@@ -6,10 +6,13 @@ import { CartProvider } from "@/components/cart/cart-provider";
 import { AssistantBubble } from "@/components/chat/assistant-bubble";
 import { AssistantProvider } from "@/components/chat/assistant-context";
 import { AssistantSheet } from "@/components/chat/assistant-sheet";
+import { SearchMemoryProvider } from "@/components/search/search-memory-provider";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { ThemeProvider } from "@/components/theme-provider";
+import { TrailLoader } from "@/components/trail-loader";
 import { Toaster } from "@/components/ui/sonner";
+import { WishlistProvider } from "@/components/wishlist/wishlist-provider";
 
 import "./globals.css";
 
@@ -63,16 +66,21 @@ export default function RootLayout({
         <ThemeProvider>
           <NuqsAdapter>
             <CartProvider>
-              <AssistantProvider>
-                <div className="flex min-h-dvh flex-col">
-                  <SiteHeader />
-                  <main className="flex-1">{children}</main>
-                  <SiteFooter />
-                </div>
-                <AssistantBubble />
-                <AssistantSheet />
-                <Toaster position="bottom-center" />
-              </AssistantProvider>
+              <WishlistProvider>
+                <SearchMemoryProvider>
+                  <AssistantProvider>
+                    <div className="flex min-h-dvh flex-col">
+                      <SiteHeader />
+                      <main className="flex-1">{children}</main>
+                      <SiteFooter />
+                    </div>
+                    <TrailLoader />
+                    <AssistantBubble />
+                    <AssistantSheet />
+                    <Toaster position="bottom-center" />
+                  </AssistantProvider>
+                </SearchMemoryProvider>
+              </WishlistProvider>
             </CartProvider>
           </NuqsAdapter>
         </ThemeProvider>

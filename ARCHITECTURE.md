@@ -18,10 +18,12 @@ bundled as a TypeScript literal so the storefront works with nothing but a Groq
 key. Once Supabase is configured, `/admin` can add, edit, and delete rows in
 Postgres; those writes re-embed on save, so a new product is immediately
 findable by meaning. It is
-still a demo/portfolio application — there is no checkout, no payment, no
-inventory, and no shopper accounts. The only authentication is a shared password
-on `/admin`. Everything else (semantic search, tool calling, cart, theming,
-responsive design, SEO metadata) is genuinely implemented rather than mocked.
+still a demo/portfolio application — there is no checkout, no payment, and no
+inventory. Shopper sign-in is optional (GitHub or an email magic link via
+Supabase Auth) and syncs the cart; guests can still browse and add to cart.
+`/admin` stays a shared password, not a shopper OAuth account. Everything else
+(semantic search, tool calling, cart, theming, responsive design, SEO metadata,
+the branded navigation wait) is genuinely implemented rather than mocked.
 
 Three ideas define the architecture:
 
@@ -30,10 +32,10 @@ Three ideas define the architecture:
    the same query-string contract (`category`, `color`, `minPrice`, `maxPrice`,
    `sort`, `q`), and the server re-renders from it. No client-side filter store.
 2. **Every external service is optional.** Missing Supabase falls back to the
-   bundled catalogue with in-process vector search. Missing Groq disables only
-   the chat. Missing `ADMIN_PASSWORD` / `SUPABASE_SECRET_KEY` disables only
-   `/admin`. The app never crashes on absent configuration; it renders setup
-   instructions instead.
+   bundled catalogue with in-process vector search and hides Sign in. Missing
+   Groq disables only the chat. Missing `ADMIN_PASSWORD` / `SUPABASE_SECRET_KEY`
+   disables only `/admin`. The app never crashes on absent configuration; it
+   renders setup instructions instead.
 3. **Semantic search is one primitive reused four ways** — the navbar dialog,
    the shop page when `?q=` is set, assistant tool calls, and "you might also
    like" recommendations all hit the same embedding + cosine-similarity path.
@@ -46,7 +48,7 @@ Three ideas define the architecture:
 | ------------------ | ---------------------------------------------------------------------- |
 | Framework          | Next.js `15.5.23`, App Router, React Server Components                 |
 | UI runtime         | React `19.2.8` / react-dom `19.2.8`                                    |
-| Language           | TypeScript `^5`, strict + extra safety flags (see §13)                  |
+| Language           | TypeScript `^5`, strict + extra safety flags (see §16)                  |
 | Styling            | Tailwind CSS `v4` (CSS-first `@theme`, no `tailwind.config.js`)         |
 | Component library  | shadcn/ui `^4.19.0` CLI, generated on **Base UI** (`@base-ui/react ^1.7.0`) — *not* Radix |
 | Icons              | `lucide-react ^1.34.0`                                                 |
@@ -58,6 +60,7 @@ Three ideas define the architecture:
 | LLM model          | `openai/gpt-oss-120b` (overridable with `GROQ_MODEL`)                  |
 | Embeddings         | Transformers.js (`@huggingface/transformers ^4.2.0`), model `onnx-community/all-MiniLM-L6-v2-ONNX`, **384 dimensions**, runs locally |
 | Database           | Supabase Postgres (`@supabase/supabase-js ^2.112.4`) + `pgvector`      |
+| Shopper Auth       | Supabase Auth via `@supabase/ssr` `0.12.5` (GitHub + email magic link) |
 | URL state          | `nuqs ^2.10.0`                                                         |
 | Validation         | `zod ^4.4.3` at every runtime boundary                                 |
 | Image processing   | `sharp ^0.35.3` (dev only, one-off asset conversion)                   |
@@ -108,32 +111,55 @@ systems (legacy anon JWT vs. new `sb_publishable_…`), and the dashboard sugges
 `NEXT_PUBLIC_` prefixes. See `readSupabaseEnv()` in `src/lib/env.ts`.
 
 **Security model:** the publishable key is safe to expose — row level security,
-not secrecy, protects the data — though this app only ever reads it server-side.
-The secret key bypasses RLS, so it is reachable from exactly two places:
-`scripts/seed.ts` (outside the app entirely) and `src/lib/admin-products.ts`,
-which every caller reaches only after `requireAdmin()`. `ADMIN_PASSWORD` is
-validated in the same group as the secret key, so a project with one and not the
-other has **no** admin route rather than an unprotected one.
+not secrecy, protects the data. Catalogue reads still go through the
+session-less server client in `src/lib/supabase.ts`. Shopper Auth also uses the
+`NEXT_PUBLIC_` URL and publishable key in the browser (`@supabase/ssr`); without
+those names Sign in is hidden and guests still shop. The secret key bypasses
+RLS, so it is reachable from exactly two places: `scripts/seed.ts` (outside the
+app entirely) and `src/lib/admin-products.ts`, which every caller reaches only
+after `requireAdmin()`. `ADMIN_PASSWORD` is validated in the same group as the
+secret key, so a project with one and not the other has **no** admin route
+rather than an unprotected one. Shopper GitHub accounts never unlock `/admin`.
 
 ---
 
 ## 5. Directory map
 
 ```
+next.config.ts                    # tracing root, onnxruntime-node external, WebP-only images
+eslint.config.mjs                 # next/core-web-vitals + no-explicit-any + inline type imports
+tsconfig.json                     # strict + extra safety flags (see §16)
+.env.example                      # accepted env names; copy to .env.local
+src/middleware.ts                 # Refreshes Auth cookies (Next 15; not proxy.ts)
+components.json                   # shadcn/ui (Base UI, lucide, zinc)
+
 src/
   app/                            # App Router
-    layout.tsx                    # Root layout: fonts, providers, header/footer, AssistantBubble, AssistantSheet, Toaster
+    layout.tsx                    # Root layout: fonts, providers, header/footer, TrailLoader, AssistantBubble, AssistantSheet, Toaster
     page.tsx                      # Landing page (static, revalidate = 3600)
-    globals.css                   # Tailwind v4 @theme tokens, light + dark palettes
+    loading.tsx                   # Route fallback: trail-blaze wait
+    globals.css                   # Tailwind v4 @theme tokens, light + dark palettes, trail-loader motion
     not-found.tsx                 # 404
-    robots.ts                     # robots.txt route (disallows /api/ and /admin)
+    robots.ts                     # robots.txt route (disallows /api/, /admin, /account, /auth/)
     sitemap.ts                    # sitemap.xml route (built from the static catalogue)
+    login/
+      page.tsx                    # GitHub + magic-link sign-in (redirects if already signed in)
+      loading.tsx                 # Trail-blaze wait
+    account/
+      page.tsx                    # Profile + sign out; getClaims() then redirect to /login
+      loading.tsx                 # Trail-blaze wait
+    auth/
+      actions.ts                  # GitHub / magic-link sign-in, signOutShopper
+      callback/route.ts           # PKCE exchangeCodeForSession, then same-origin next
     shop/
       page.tsx                    # Catalogue listing: filters, sort, semantic ?q= (dynamic)
-      loading.tsx                 # Skeleton for the shop route
-    products/[slug]/page.tsx      # Product detail page + generateMetadata (dynamic)
+      loading.tsx                 # Skeleton grid plus trail blazes
+    products/[slug]/
+      page.tsx                    # Product detail page + generateMetadata (dynamic)
+      loading.tsx                 # PDP skeleton with trail blazes
     admin/
       page.tsx                    # Password-gated catalogue editor (dynamic, noindex)
+      loading.tsx                 # Trail-blaze wait
       actions.ts                  # Server actions: sign in/out + product create/update/delete
     api/chat/route.ts             # POST handler: streamText + the two AI tools
     api/search/route.ts           # GET handler: live suggestions for the navbar search
@@ -145,16 +171,22 @@ src/
     mobile-nav.tsx                # Client. Hamburger -> left Sheet
     theme-provider.tsx            # Client. next-themes wrapper
     theme-toggle.tsx              # Client. Sun/moon button
+    trail-blazes.tsx              # Server. Three pulsing diamonds; safe for loading.tsx (no "use client")
+    trail-loader.tsx              # Client. Top ridgeline bar; signalBusy / TrailFormPending
     product-card.tsx              # Server. Grid tile with stretched link + quick-add
     product-grid.tsx              # Server. Responsive grid + empty state (filter vs search copy)
     product-rail.tsx              # Server. Scroll-on-mobile / grid-on-desktop row
     setup-notice.tsx              # Server. Actionable "run these SQL files" panel
 
     cart/
-      cart-provider.tsx           # Client. Context + useReducer + localStorage
+      cart-provider.tsx           # Client. Context + useReducer; guest localStorage, signed-in Postgres
       cart-sheet.tsx              # Client. Drawer, line items, subtotal, checkout stub
       add-to-cart-button.tsx      # Client. Icon-only quick-add for grid tiles
       add-to-cart-form.tsx        # Client. Quantity stepper + add button for the PDP
+
+    auth/
+      login-form.tsx              # Client. GitHub button + magic-link field
+      auth-status.tsx             # Server. Sign in link or avatar → /account; hidden without env
 
     admin/
       admin-login.tsx             # Client. Single password field -> signInAction
@@ -186,7 +218,14 @@ src/
     types.ts                      # SOURCE OF TRUTH: zod schemas for Product, filters, sort
     catalogue.ts                  # The 45 seed products + toEmbeddingText()
     embeddings.ts                 # Transformers.js pipeline, embed() / embedAll()
-    supabase.ts                   # server-only. selectProducts(), matchProducts()
+    supabase.ts                   # server-only. Session-less catalogue reads: selectProducts(), matchProducts()
+    supabase/
+      public-env.ts               # NEXT_PUBLIC_ URL + key; null when Auth cannot run
+      browser.ts                  # createBrowserClient for Auth + cart_items
+      server.ts                   # createServerClient + cookies; getClaims() for identity
+    shopper.ts                    # server-only. Profile via getClaims(); never getSession() for authz
+    auth-paths.ts                 # safeInternalPath() for post-login redirects
+    cart-storage.ts               # Guest localStorage + signed-in cart_items merge/persist
     products.ts                   # server-only. FACADE: Supabase-or-local decision lives here
     admin-products.ts             # server-only. Secret-key writes; re-embeds on every save
     admin-auth.ts                 # server-only. Password check, session cookie, requireAdmin()
@@ -209,6 +248,7 @@ supabase/
   01_schema.sql                   # pgvector extension, products table, indexes, RLS
   02_match_products.sql           # The similarity-search RPC
   03_add_dresses.sql              # Widens the category check on existing projects
+  04_shopper_auth.sql             # profiles + cart_items, RLS, grants, Auth trigger
 
 public/
   hero-ridgeline.webp             # Landing hero
@@ -245,7 +285,26 @@ Indexes:
 
 RLS is **enabled** with a single policy: `select` granted to `anon` and
 `authenticated`. No insert/update/delete policy exists at all — writes happen
-only through the service-role key, which bypasses RLS entirely.
+only through the service-role key, which bypasses RLS entirely. Shopper Auth
+does **not** change this: catalogue reads stay public.
+
+### Shopper tables (`supabase/04_shopper_auth.sql`)
+
+Run after `01_schema.sql`. Policies authorize with `(select auth.uid())` only —
+never `user_metadata` (user-editable). New tables are `GRANT`ed to
+`authenticated` so the Data API can see them; `anon` has no access.
+
+**`profiles`** — display only, one row per Auth user (`user_id` PK →
+`auth.users` on delete cascade). Columns: `email`, `display_name`, `avatar_url`,
+`created_at`. Trigger `handle_new_shopper` (`SECURITY DEFINER`, `search_path = ''`,
+`EXECUTE` revoked from `public`/`anon`/`authenticated`) copies provider name and
+picture on signup. RLS: own row select/update/insert. Column grant on update is
+`display_name, avatar_url` only.
+
+**`cart_items`** — signed-in cart. Identity PK, `user_id` + `product_id`
+(unique, both cascade), `quantity` 1–99, index on `user_id`. RLS:
+select/insert/update/delete own rows; UPDATE has `USING` and `WITH CHECK`.
+Sequence is granted to `authenticated`. Guest carts stay in the browser.
 
 ### The similarity RPC (`supabase/02_match_products.sql`)
 
@@ -325,10 +384,11 @@ client component.
 
 | State                                    | Behaviour                                                |
 | ---------------------------------------- | -------------------------------------------------------- |
-| Supabase not configured                  | Silent fallback to the bundled catalogue                  |
+| Supabase not configured                  | Silent fallback to the bundled catalogue; Sign in hidden |
 | Configured but tables missing / not seeded | `<SetupNotice>` with the exact SQL files and commands to run |
 | Groq not configured                      | `/api/chat` returns HTTP **503** with an actionable message |
 | Admin env incomplete                     | `/admin` shows `<SetupNotice>` rather than an unprotected editor |
+| `NEXT_PUBLIC_` Auth env missing          | Catalogue can still use legacy server env names; Sign in stays hidden |
 
 Query failures are caught in the page components and rendered as setup guidance
 rather than thrown, so a half-configured project never shows an error overlay.
@@ -351,7 +411,8 @@ Four things are worth knowing:
   `HMAC-SHA256(ADMIN_PASSWORD, "admin-session-v1")`, so there is no session
   store, and rotating the password invalidates every session. Comparisons run on
   fixed-width digests via `timingSafeEqual`. The cookie is `httpOnly`,
-  `sameSite=lax`, and `secure` in production.
+  `sameSite=lax`, and `secure` in production. This is **not** Supabase Auth and
+  is independent of shopper GitHub / magic-link sessions (see §14).
 - **Every action re-checks.** A server action is a public POST endpoint whatever
   rendered its form, so `requireAdmin()` runs inside the action rather than
   relying on the page-level gate.
@@ -384,6 +445,11 @@ modal. A successful write calls `revalidatePath("/", "layout")`: one catalogue
 change affects the landing rails, the shop grid, every product page, and the
 assistant's search results. The sitemap is the exception — it is still generated
 from `CATALOGUE` so builds never depend on the database.
+
+Same-URL server actions never change `pathname`/`search`, so the global trail
+would start on submit and never finish. Every admin `<form action>` therefore
+renders `<TrailFormPending />` (see §13), which drives the bar from
+`useFormStatus().pending`.
 
 The shop's colour facet unions the seed colours with the colours of the products
 currently on the page, so a colour introduced in `/admin` becomes filterable
@@ -497,8 +563,11 @@ so client components can share it.
 - Renders per message part: `text` (user bubbles right, assistant markdown left
   via `<AssistantMarkdown>` / Streamdown, with `isAnimating` only on the last
   message while `status` is `submitted` or `streaming`),
-  `tool-search_products` (loading → `<ProductCarousel>` → error states), and
-  `tool-update_filters` (filter chips + match count).
+  `tool-search_products` (trail-blaze wait → `<ProductCarousel>` → error states),
+  and `tool-update_filters` (filter chips + match count). While `status` is
+  `submitted`, a local `<TrailBlazes>` row says “Thinking…” — the chat form
+  `preventDefault`s, so it does **not** raise the global top bar. Streaming
+  already has its own busy UI.
 - **Tool-call side effects are applied exactly once.** Tool parts replay on
   every render, so applied `toolCallId`s are tracked in a `useRef<Set<string>>`.
 - On an `update_filters` result it calls
@@ -524,12 +593,21 @@ two launchers never compete.
 | `/shop`              | **Dynamic**                   | Reads `searchParams` for filters, sort, and `q` |
 | `/products/[slug]`   | **Dynamic**                   | Per-slug data plus a streamed Suspense boundary |
 | `/admin`             | **Dynamic**, `maxDuration = 60`, noindex | Reads a session cookie; saves run the embedder  |
+| `/login`             | **Dynamic**, noindex-able via robots     | Redirects if `getClaims()` already has a shopper |
+| `/account`           | **Dynamic**, `robots: noindex`           | Requires shopper claims; otherwise `/login`      |
+| `/auth/callback`     | Dynamic route handler                    | PKCE `exchangeCodeForSession`, then `next` path  |
 | `/api/chat`          | Dynamic, Node runtime, `maxDuration = 30` | Native embedding addon, streaming response      |
 | `/api/search`        | Dynamic, Node runtime, `maxDuration = 30` | Live suggestions for the navbar dialog          |
-| `/robots.txt`, `/sitemap.xml` | Static               | Sitemap from the bundled catalogue; robots disallow `/api/` and `/admin` |
+| `/robots.txt`, `/sitemap.xml` | Static               | Sitemap from the bundled catalogue; robots disallow `/api/`, `/admin`, `/account`, `/auth/` |
 
-Production build (verified): **103 kB** shared First Load JS; `/` 157 kB,
-`/shop` 187 kB.
+Each of `/`, `/shop`, `/products/[slug]`, `/admin`, `/login`, and `/account`
+also has a `loading.tsx`. Those files render `<TrailBlazes>` (and the shop/PDP
+keep their skeletons). They cover the RSC gap; the global top bar in
+`<TrailLoader>` covers the click-to-commit gap. See §13.
+
+`<TrailLoader>` is a Client Component in the root layout, so it is part of
+every route's First Load JS. Re-run `next build` for current sizes rather than
+trusting an older measurement.
 
 **Deliberate omission:** `/products/[slug]` has **no `generateStaticParams`**.
 Adding it would make builds depend on the database being reachable at build
@@ -593,11 +671,15 @@ Four independent writers, one contract: `FilterRail`/`ActiveFilterChips`
 A command-palette dialog in the header, opened by the trigger or `⌘K` /
 `Ctrl+K`. The shortcut label is chosen after mount so the server HTML does not
 guess the OS. Live results debounce against `GET /api/search?q=…` (min 2
-characters, max 6 products, same `searchProducts` primitive). Submitting, or
-clicking "View all results", navigates to `/shop?q=…` via `serializeSearch`,
-which deliberately drops leftover category/colour/price/sort so a fresh meaning
-search is not constrained by a previous browse. Product rows in the dialog are
-plain `<Link>`s to the PDP.
+characters, max 6 products, same `searchProducts` primitive). While that fetch
+is in flight the dialog shows `<TrailBlazes>` and calls `signalBusy()` /
+`signalIdle()` so the global trail runs too (see §13). Submitting, or clicking
+"View all results", navigates to `/shop?q=…` via `serializeSearch`, which
+deliberately drops leftover category/colour/price/sort so a fresh meaning search
+is not constrained by a previous browse. Product rows in the dialog are plain
+`<Link>`s to the PDP. The dialog form `preventDefault`s, so the document-level
+submit listener does not start a second trail for a query that is too short to
+navigate.
 
 ---
 
@@ -617,8 +699,11 @@ and `--clay-foreground` (the single warm accent, used for the cart badge).
 - Dark: warm charcoal background, lighter sage primary (`oklch(0.735 0.083 152)`).
 - `--radius: 0.5rem`, with the shadcn scale derived from it.
 
-Two custom classes: `.eyebrow` (small tracked uppercase kickers) and a
-`no-scrollbar` utility for the mobile product rails.
+Two custom classes plus the trail wait (see §13): `.eyebrow` (small tracked
+uppercase kickers), a `no-scrollbar` utility for the mobile product rails, and
+the CSS-only `.trail-blaze` / `.trail-loader-*` motion. `html[data-trail-busy]`
+sets `cursor: progress`. `prefers-reduced-motion: reduce` freezes the blazes
+and the hiking bar.
 
 ### Typography
 
@@ -672,24 +757,116 @@ ever exposed publicly. Local `/products/*.webp` paths do not need a pattern.
 
 ---
 
-## 13. Cart
+## 13. Global trail loader
+
+The wait is a **painted trail**, not a spinner and not a blocking overlay. Three
+diamond blazes (the marks painted on a tree) pulse in place; on navigation they
+also hike along a thin ridgeline at the top of the viewport. The page underneath
+stays interactive (`pointer-events: none` on the bar).
+
+The split between two modules is load-bearing:
+
+| Module | `"use client"`? | Why |
+| ------ | --------------- | --- |
+| `src/components/trail-blazes.tsx` | No | CSS-only. Route-level `loading.tsx` files are Server Components and cannot import a client module without becoming a client boundary. |
+| `src/components/trail-loader.tsx` | Yes | Needs `usePathname` / `useSearchParams`, history patching, and document listeners. `useSearchParams` is wrapped in `<Suspense fallback={null}>`. |
+
+`<TrailLoader>` is mounted once in the root layout, next to the assistant
+bubble. It is **not** nprogress and it is **not** a full-screen curtain.
+
+**Start** (any one of these):
+
+- Capture-phase click on a same-origin `<a>` that will actually change
+  `pathname` or `search`. Capture runs *before* Next.js `<Link>` calls
+  `preventDefault`, which would hide the click from a bubbling listener. Modified
+  clicks, `_blank`, `download`, hash, and `mailto:` are ignored.
+- `submit` on a form that did not `preventDefault` (native server actions).
+- `popstate` (back/forward).
+- `history.pushState` / `replaceState` whose URL differs from the current
+  location. Filter/sort buttons are not links; they go through nuqs, which
+  writes history. nuqs **reassigns** `history.pushState` after mount, so the
+  wrapper is re-installed on an interval if the `__trail` mark is missing.
+- `signalBusy()` / `useTrailBusy(true)` / `<TrailFormPending />` for work that
+  never changes the URL.
+
+**Finish** when `pathname` + `search` changes, or on `signalIdle()` /
+`useTrailBusy(false)` / form pending falling to false. `html[data-trail-busy]`
+is removed at the same time. A short finishing animation (bar to 100%, fade)
+runs before the node unmounts.
+
+**Who drives it today**
+
+- Navigation and nuqs filter/sort: automatic.
+- Navbar search fetch: `signalBusy` / `signalIdle` in `site-search.tsx`.
+- Admin sign-in, save, delete, sign-out: `<TrailFormPending />` inside each
+  `<form action>`. Same-URL actions would otherwise leave the bar stuck.
+- Shopper GitHub / magic-link / account sign-out: the same `<TrailFormPending />`
+  inside those forms.
+- Chat: local `<TrailBlazes>` only. The composer `preventDefault`s.
+- Add to cart: toast + check, no trail. The action is effectively instant.
+
+Do not import `trail-loader.tsx` from `loading.tsx`. Import `trail-blazes.tsx`.
+
+---
+
+## 14. Shopper accounts (Supabase Auth)
+
+Optional, and **separate from `/admin`**. Mixing catalogue writes into shopper
+OAuth accounts is a security mess; the HMAC cookie in `src/lib/admin-auth.ts`
+stays.
+
+| Surface | Mechanism |
+| ------- | --------- |
+| Shopper | Supabase Auth: **GitHub** OAuth (PKCE) and **email magic link**. No email+password in v1. |
+| Admin   | Shared `ADMIN_PASSWORD` HMAC cookie. Unchanged. |
+| Guest   | Browse and cart without an account. Sign in is hidden when `NEXT_PUBLIC_` Supabase env is missing. |
+
+Cookie-aware clients follow the Next.js SSR docs. This repo is Next **15.5**, so
+session refresh lives in `src/middleware.ts`, not the Next 16 `proxy.ts` name.
+
+- `src/lib/supabase.ts` — session-less catalogue reads (unchanged).
+- `src/lib/supabase/browser.ts` — `createBrowserClient` for Auth + `cart_items`.
+- `src/lib/supabase/server.ts` — `createServerClient` + Next cookies.
+- Identity: **`getClaims()`**, never `getSession()`, for authorization.
+
+`signInWithGithub` / `signInWithMagicLink` / `signOutShopper` are server
+actions. `/auth/callback` exchanges the PKCE `code` and redirects to a
+same-origin `next` path (`safeInternalPath`). The header shows Sign in or an
+avatar linking to `/account` (name, email, picture, sign out).
+
+Configure once in the dashboard (not in code): run `04_shopper_auth.sql`;
+Authentication → URL config (Site URL + `http://localhost:3000/auth/callback`
+on the allow list); enable **Email** magic links and **GitHub**. Paste the
+GitHub Client ID/secret. The authorized redirect is the **Supabase**
+callback URI shown on that provider page.
+
+---
+
+## 15. Cart
 
 `src/components/cart/cart-provider.tsx` — React Context + `useReducer`, no
 external state library.
 
 - Actions: `hydrate`, `add`, `setQuantity`, `remove`, `clear`. Quantities are
   clamped to 1–99; setting a quantity below 1 removes the line.
-- Derived values (`count`, `subtotal`) are computed in a `useMemo`.
-- **Persistence:** `localStorage` under `trailmark.cart.v1`. The reducer starts
-  from an empty array so server and client markup agree, then adopts storage in
-  an effect after mount. Stored JSON is validated with zod on read, and cleared
-  if it fails to parse — a schema change can never wedge a user's cart.
-- The drawer shows a free-shipping progress line against a **$150** threshold.
+- Derived values (`count`, `subtotal`, `synced`) are computed in a `useMemo`.
+- **Guest persistence:** `localStorage` under `trailmark.cart.v1`. The reducer
+  starts from an empty array so server and client markup agree, then adopts
+  storage in an effect after mount. Stored JSON is validated with zod on read,
+  and cleared if it fails to parse — a schema change can never wedge a user's
+  cart.
+- **Signed in:** hydrate from `cart_items` joined to `products` (drop lines whose
+  product is gone). Mutations write through the browser client. On
+  `INITIAL_SESSION` / `SIGNED_IN`, guest lines merge into Postgres (sum
+  quantities, cap 99), then the guest key is cleared. Ignore `TOKEN_REFRESHED` /
+  `USER_UPDATED` so a token refresh does not refetch and wipe an optimistic cart.
+- The drawer shows a free-shipping progress line against a **$150** threshold,
+  and “Saved to your account” when `synced`.
 - **Checkout is intentionally a toast, not a flow.**
 
 ---
 
-## 14. Code conventions and invariants
+## 16. Code conventions and invariants
 
 These are the rules the codebase holds itself to. Breaking them is how this
 project regresses.
@@ -710,24 +887,29 @@ project regresses.
    `src/components/ui/**` is exempt from the import-style rule since it is
    generated.
 5. **`server-only` guards** `env.ts`, `supabase.ts`, `products.ts`,
-   `admin-products.ts`, and `admin-auth.ts`. The secret key never crosses into a
-   Client Component.
+   `admin-products.ts`, `admin-auth.ts`, `shopper.ts`, and
+   `src/lib/supabase/server.ts`. The secret key never crosses into a Client
+   Component. `public-env.ts` is deliberately not `server-only` so the browser
+   client and middleware can share it.
 6. **Env validation is lazy and memoised**, so `next build` and unrelated routes
    work without secrets present.
 7. **Comments explain *why*, never *what*.** The existing comments document
    non-obvious constraints (why HNSW, why `stopWhen(4)`, why normalise, why the
-   font variable placement). Match that bar.
+   font variable placement, why trail blazes are a separate server-safe file).
+   Match that bar.
 8. **Path alias `@/*` → `./src/*`.**
 
 ---
 
-## 15. What is deliberately not built
+## 17. What is deliberately not built
 
 Do not treat these as bugs:
 
 - No checkout, payment, shipping, tax, or inventory.
-- No shopper accounts, orders, or wishlists. `/admin` is a single shared
-  password, not a user table — no roles, no audit trail, no per-user sessions.
+- Shopper accounts exist (GitHub or magic link) with a synced cart; there are
+  still no orders or wishlists. `/admin` is a single shared password, not a
+  user table — no roles, no audit trail, and shopper GitHub accounts cannot
+  write the catalogue.
 - No product variants — no size or fit selection, one image per product.
 - No image upload: `/admin` takes an https URL or a path into `public/products`.
 - No reviews, ratings, or stock levels.
@@ -736,6 +918,8 @@ Do not treat these as bugs:
 - No tests of any kind, and no CI.
 - Footer "Help" and "About" columns are plain text, not links — there are no
   pages behind them.
+- The global trail is a top bar, not a blocking overlay. Add-to-cart does not
+  drive it; chat streaming has its own local wait.
 - `metadataBase` and the sitemap/robots URLs are hardcoded to
   `http://localhost:3000` and must be changed before any real deployment.
 - The sitemap is generated from `CATALOGUE`, so products added in `/admin` do
@@ -745,7 +929,7 @@ Do not treat these as bugs:
 
 ---
 
-## 16. Hard-won gotchas
+## 18. Hard-won gotchas
 
 Every one of these cost real debugging time.
 
@@ -786,10 +970,27 @@ Every one of these cost real debugging time.
 15. **`formatPrice` splits whole and fractional amounts.** `minimumFractionDigits:
     0` on everything made `$99.5` look truncated once `/admin` allowed cents.
     Whole prices still render as `$329`; fractional ones as `$99.50`.
+16. **`loading.tsx` must import `trail-blazes.tsx`, never `trail-loader.tsx`.**
+    The loader is a Client Component (`useSearchParams`). Importing it from a
+    route `loading.tsx` would force that fallback into a client boundary.
+17. **Listen for internal `<a>` clicks in the capture phase.** Next.js `<Link>`
+    `preventDefault`s; a bubbling listener never sees the navigation start.
+18. **nuqs overwrites `history.pushState` after mount.** A one-shot monkey-patch
+    is silently replaced. The trail wrapper re-installs if its `__trail` mark
+    is gone, otherwise filter/sort clicks never raise the bar.
+19. **Same-URL server actions never change `pathname`/`search`.** Pair them with
+    `<TrailFormPending />` or the bar starts on submit and never finishes.
+20. **Never authorize with `getSession()`.** Use `getClaims()` (server) so
+    identity is verified, not read from an untrusted cookie store.
+21. **Ignore `TOKEN_REFRESHED` in the cart listener.** Refetching on every
+    refresh races an optimistic cart and can drop lines the shopper just added.
+22. **This is Next 15: session refresh belongs in `src/middleware.ts`.** Newer
+    Supabase docs name the file `proxy.ts` (Next 16). Copying that name here
+    means cookies never refresh.
 
 ---
 
-## 17. Setting up from scratch
+## 19. Setting up from scratch
 
 ```bash
 npm install
@@ -804,10 +1005,17 @@ cp .env.example .env.local
 3. In the Supabase dashboard, **SQL Editor → New query**, run
    `supabase/01_schema.sql`, then `supabase/02_match_products.sql`. Existing
    projects that already ran those files also need `supabase/03_add_dresses.sql`
-   before the next seed, or dresses will fail the category check.
+   before the next seed, or dresses will fail the category check. For shopper
+   accounts, also run `supabase/04_shopper_auth.sql`.
 4. Add `SUPABASE_SECRET_KEY`, then `npm run seed`. First run downloads the
    ~25 MB embedding model.
 5. To edit the catalogue from the browser, add `ADMIN_PASSWORD` and visit
    `/admin`. Restart the dev server so the new variable is picked up.
+6. Shopper login: Authentication → URL Configuration — Site URL
+   `http://localhost:3000`, redirect allow list
+   `http://localhost:3000/auth/callback`. Enable **Email** (magic link) and
+   **GitHub**. Paste the GitHub Client ID/secret into Authentication →
+   Providers (authorized redirect is the **Supabase** callback URI shown there,
+   not this app's `/auth/callback`). Restart `next dev` after env changes.
 
 The UI tells you which of these steps is outstanding rather than erroring.

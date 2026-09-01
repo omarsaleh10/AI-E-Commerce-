@@ -9,6 +9,7 @@ import { AdminLogin } from "@/components/admin/admin-login";
 import { ProductForm } from "@/components/admin/product-form";
 import { ProductTable } from "@/components/admin/product-table";
 import { SetupNotice } from "@/components/setup-notice";
+import { TrailFormPending } from "@/components/trail-loader";
 import { Button } from "@/components/ui/button";
 import { isSignedIn } from "@/lib/admin-auth";
 import { listProductsForAdmin } from "@/lib/admin-products";
@@ -106,6 +107,7 @@ export default async function AdminPage({
         </div>
 
         <form action={signOutAction}>
+          <TrailFormPending />
           <Button type="submit" variant="outline" size="lg">
             <LogOut /> Sign out
           </Button>

@@ -17,13 +17,16 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { formatPrice } from "@/lib/format";
+import { cartLineKey } from "@/lib/sizes";
 import { toSlug } from "@/lib/slug";
+import { getPublicSupabaseEnv } from "@/lib/supabase/public-env";
 
 const FREE_SHIPPING_THRESHOLD = 150;
 
 export function CartSheet() {
-  const { lines, count, subtotal, setQuantity, remove } = useCart();
+  const { lines, count, subtotal, synced, setQuantity, remove } = useCart();
   const [open, setOpen] = useState(false);
+  const authAvailable = getPublicSupabaseEnv() !== null;
 
   const remaining = FREE_SHIPPING_THRESHOLD - subtotal;
 
@@ -71,6 +74,16 @@ export function CartSheet() {
                 Browse the catalogue or ask the assistant for a recommendation.
               </p>
             </div>
+            {authAvailable && !synced && (
+              <Button
+                variant="outline"
+                onClick={() => setOpen(false)}
+                render={<Link href="/login?next=/shop" />}
+                className="h-10 px-5"
+              >
+                Sign in to sync a cart
+              </Button>
+            )}
             <Button
               onClick={() => setOpen(false)}
               render={<Link href="/shop" />}
@@ -83,7 +96,10 @@ export function CartSheet() {
           <>
             <ul className="min-h-0 flex-1 divide-y overflow-y-auto px-4">
               {lines.map((line) => (
-                <li key={line.product.id} className="flex gap-3 py-4">
+                <li
+                  key={cartLineKey(line.product.id, line.size)}
+                  className="flex gap-3 py-4"
+                >
                   <Link
                     href={`/products/${toSlug(line.product.name)}`}
                     onClick={() => setOpen(false)}
@@ -113,14 +129,19 @@ export function CartSheet() {
                     </div>
 
                     <p className="text-xs text-muted-foreground capitalize">
-                      {line.product.color} &middot; {line.product.category}
+                      {line.product.color} &middot; {line.size}
                     </p>
 
                     <div className="mt-auto flex items-center gap-1">
                       <Button
                         variant="outline"
                         size="icon-xs"
-                        onClick={() => setQuantity(line.product.id, line.quantity - 1)}
+                        onClick={() =>
+                          setQuantity(
+                            cartLineKey(line.product.id, line.size),
+                            line.quantity - 1,
+                          )
+                        }
                         aria-label={`Decrease quantity of ${line.product.name}`}
                       >
                         <Minus />
@@ -131,7 +152,12 @@ export function CartSheet() {
                       <Button
                         variant="outline"
                         size="icon-xs"
-                        onClick={() => setQuantity(line.product.id, line.quantity + 1)}
+                        onClick={() =>
+                          setQuantity(
+                            cartLineKey(line.product.id, line.size),
+                            line.quantity + 1,
+                          )
+                        }
                         aria-label={`Increase quantity of ${line.product.name}`}
                       >
                         <Plus />
@@ -140,7 +166,9 @@ export function CartSheet() {
                         variant="ghost"
                         size="icon-xs"
                         className="ml-auto text-muted-foreground"
-                        onClick={() => remove(line.product.id)}
+                        onClick={() =>
+                          remove(cartLineKey(line.product.id, line.size))
+                        }
                         aria-label={`Remove ${line.product.name}`}
                       >
                         <Trash2 />
@@ -152,6 +180,22 @@ export function CartSheet() {
             </ul>
 
             <div className="space-y-3 border-t p-4">
+              {synced ? (
+                <p className="text-xs text-muted-foreground">
+                  Saved to your account
+                </p>
+              ) : authAvailable ? (
+                <p className="text-xs text-muted-foreground">
+                  <Link
+                    href="/login?next=/shop"
+                    onClick={() => setOpen(false)}
+                    className="underline-offset-4 hover:underline"
+                  >
+                    Sign in
+                  </Link>{" "}
+                  to keep this cart across devices.
+                </p>
+              ) : null}
               {remaining > 0 ? (
                 <p className="text-xs text-muted-foreground">
                   {formatPrice(remaining)} away from free shipping

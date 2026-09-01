@@ -3,6 +3,7 @@ import Link from "next/link";
 import { type SearchParams } from "nuqs/server";
 
 import { ProductGrid } from "@/components/product-grid";
+import { RecordShopSearch } from "@/components/search/record-shop-search";
 import { SetupNotice } from "@/components/setup-notice";
 import { ActiveFilterChips, FilterRail } from "@/components/shop/filter-rail";
 import { FilterSheet } from "@/components/shop/filter-sheet";
@@ -132,6 +133,8 @@ export default async function ShopPage({
 
         <div className="min-w-0 flex-1 space-y-5">
           <ActiveFilterChips />
+
+          {hasQuery && <RecordShopSearch query={query} />}
 
           {queryError !== null ? (
             <SetupNotice

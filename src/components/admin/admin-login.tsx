@@ -4,6 +4,7 @@ import { Lock } from "lucide-react";
 import { useActionState } from "react";
 
 import { signInAction, type LoginState } from "@/app/admin/actions";
+import { TrailFormPending } from "@/components/trail-loader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -17,6 +18,7 @@ export function AdminLogin() {
       action={formAction}
       className="mx-auto flex w-full max-w-sm flex-col gap-5 rounded-xl border p-6"
     >
+      <TrailFormPending />
       <div className="flex items-center gap-2">
         <Lock className="size-4 text-muted-foreground" />
         <h1 className="font-display text-xl font-semibold">Admin sign in</h1>
