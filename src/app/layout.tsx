@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
-import { Analytics } from "@vercel/analytics/next"
-
+import { Analytics } from "@vercel/analytics/next";
 import { CartProvider } from "@/components/cart/cart-provider";
 import { AssistantBubble } from "@/components/chat/assistant-bubble";
 import { AssistantProvider } from "@/components/chat/assistant-context";
@@ -86,6 +85,7 @@ export default function RootLayout({
             </CartProvider>
           </NuqsAdapter>
         </ThemeProvider>
+        <Analytics />
       </body>
     </html>
   );
