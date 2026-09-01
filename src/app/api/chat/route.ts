@@ -14,7 +14,7 @@ import { CATEGORIES, EMPTY_FILTERS, type ProductFilters } from "@/lib/types";
 
 // Node runtime (the default) is required: the embedder loads onnxruntime-node,
 // which cannot run on the edge.
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const SEARCH_RESULT_LIMIT = 6;
 

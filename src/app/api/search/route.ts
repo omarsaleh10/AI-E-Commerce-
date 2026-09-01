@@ -4,7 +4,7 @@ import { searchProducts } from "@/lib/products";
 import { scoredProductSchema } from "@/lib/types";
 
 // Same constraint as /api/chat: the embedder loads onnxruntime-node.
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const querySchema = z.string().trim().min(2).max(120);
 

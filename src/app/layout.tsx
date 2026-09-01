@@ -13,6 +13,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { TrailLoader } from "@/components/trail-loader";
 import { Toaster } from "@/components/ui/sonner";
 import { WishlistProvider } from "@/components/wishlist/wishlist-provider";
+import { getSiteUrl } from "@/lib/site-url";
 
 import "./globals.css";
 
@@ -34,7 +35,7 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("http://localhost:3000"),
+  metadataBase: new URL(getSiteUrl()),
   title: {
     default: "Trailmark Outfitters — Clothes for the trail and the rest of the week",
     template: "%s · Trailmark Outfitters",
