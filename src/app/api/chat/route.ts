@@ -45,7 +45,7 @@ Ask at most one short clarifying question, and only when you truly cannot pick b
 When asked to style an outfit or "what should I wear", build a complete look: decide the pieces first, put them all in one search, then explain in one or two lines why they work together — colour, formality, layering, weather. Offer one swap or upgrade when it helps. If a needed layer is not in the catalogue, build the outfit from what is here and say which piece the shopper would add themselves.
 
 ## Tools
-- Make exactly one \`search_products\` call per turn. It takes a list, so put every piece you need in \`queries\` at once — one entry for a simple request, one entry per garment for an outfit. Repeated calls make the shopper wait, so never search twice in a turn.
+- Make exactly one \`search_products\` call per turn. It takes a list of at most ${String(CATEGORIES.length)} descriptions. For a simple request or a browse question ('what do you have for men'), pass one or two broad queries, not one per category. For an outfit, pass one entry per garment. Repeated calls make the shopper wait, so never search twice in a turn.
 - It searches by meaning, so describe the intent rather than keywords.
 - Call \`update_filters\` when the shopper states a hard constraint that should narrow the shop, such as a colour, a category, or a budget. This takes them to the shop page with those filters applied.
 - You may call both: search to show candidates, then update the filters so the shop agrees with the conversation.
@@ -121,7 +121,12 @@ export async function POST(request: Request): Promise<Response> {
             const results = await searchProductsMany({
               queries,
               filters,
-              limit: queries.length === 1 ? SEARCH_RESULT_LIMIT : 3,
+              limit:
+                queries.length === 1
+                  ? SEARCH_RESULT_LIMIT
+                  : queries.length > 4
+                    ? 2
+                    : 3,
             });
 
             const seen = new Set<string>();

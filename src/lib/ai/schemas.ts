@@ -13,13 +13,16 @@ import {
  * the same source the model is bound to.
  */
 
+/** One query per catalogue category is the widest a browse question should go. */
+export const MAX_SEARCH_QUERIES = 7;
+
 export const searchProductsInputSchema = z.object({
   queries: z
     .array(z.string().min(2))
     .min(1)
-    .max(4)
+    .max(MAX_SEARCH_QUERIES)
     .describe(
-      "One natural-language description per piece you need, searched together in a single call. Use one entry for a single request ('a black dress for dinner') and one entry per garment when building an outfit (['waterproof shell for autumn rain', 'crisp white oxford shirt', 'charcoal wool trousers', 'leather dress shoe']). Describe the qualities the shopper mentioned rather than keywords.",
+      "One to seven natural-language descriptions, searched together in a single call. For a single request or a browse question ('what do you have for men'), use one or two broad entries — never one per category. For an outfit, use one entry per garment. Describe the qualities the shopper mentioned rather than keywords.",
     ),
   category: categorySchema
     .optional()
