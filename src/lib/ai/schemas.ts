@@ -14,15 +14,18 @@ import {
  */
 
 export const searchProductsInputSchema = z.object({
-  query: z
-    .string()
-    .min(2)
+  queries: z
+    .array(z.string().min(2))
+    .min(1)
+    .max(4)
     .describe(
-      "What the shopper wants, in natural language, including the qualities they mentioned. For example: 'a black dress for dinner' or 'warm waterproof jacket for a cold alpine start'.",
+      "One natural-language description per piece you need, searched together in a single call. Use one entry for a single request ('a black dress for dinner') and one entry per garment when building an outfit (['waterproof shell for autumn rain', 'crisp white oxford shirt', 'charcoal wool trousers', 'leather dress shoe']). Describe the qualities the shopper mentioned rather than keywords.",
     ),
   category: categorySchema
     .optional()
-    .describe("Only set this if the shopper named a category."),
+    .describe(
+      "Only set this if every query shares one category the shopper named. Leave it off when the queries span an outfit.",
+    ),
   color: z
     .string()
     .optional()

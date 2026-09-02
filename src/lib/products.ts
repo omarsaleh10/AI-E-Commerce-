@@ -1,7 +1,7 @@
 import "server-only";
 
 import { CATALOGUE, toEmbeddingText } from "@/lib/catalogue";
-import { canAttemptQueryEmbed, tryEmbed, embedAll } from "@/lib/embeddings";
+import { canAttemptQueryEmbed, embedAll, tryEmbedAll } from "@/lib/embeddings";
 import { isSupabaseConfigured } from "@/lib/env";
 import { filterProducts } from "@/lib/filter-products";
 import { rankByLexicalMatch } from "@/lib/lexical-search";
@@ -76,37 +76,84 @@ function asScored(
   return products.map((product) => ({ ...product, similarity }));
 }
 
-async function searchLocal({
-  query,
+async function searchLocalMany({
+  queries,
   filters,
   limit,
 }: {
-  query: string;
+  queries: readonly string[];
   filters: ProductFilters;
   limit: number;
-}): Promise<ScoredProduct[]> {
+}): Promise<ScoredProduct[][]> {
   const filtered = filterProducts(CATALOGUE, { ...filters, ids: null });
+  const lexical = (): ScoredProduct[][] =>
+    queries.map((query) => rankByLexicalMatch(filtered, query, limit));
 
-  // Never load the local catalogue embedder on Vercel (onnxruntime-node hangs).
-  if (process.env.VERCEL === "1") {
-    return rankByLexicalMatch(filtered, query, limit);
+  if (!canAttemptQueryEmbed()) return lexical();
+
+  const queryVectors = await tryEmbedAll(queries);
+  if (!queryVectors) return lexical();
+
+  let vectors: number[][];
+  try {
+    vectors = await getCatalogueVectors();
+  } catch {
+    return lexical();
   }
 
-  const queryVector = await tryEmbed(query);
-  if (!queryVector) {
-    return rankByLexicalMatch(filtered, query, limit);
+  return queryVectors.map((queryVector) => {
+    const scored: ScoredProduct[] = CATALOGUE.map((product, index) => ({
+      ...product,
+      similarity: cosineSimilarity(queryVector, vectors[index] ?? []),
+    }));
+
+    return filterProducts(scored, { ...filters, ids: null })
+      .filter((product) => product.similarity >= SIMILARITY_THRESHOLD)
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, limit);
+  });
+}
+
+/**
+ * Runs several searches as one unit, returning one result list per query.
+ *
+ * Every query embedding goes out in a single request: the hosted embedder
+ * serialises concurrent calls, which turned a four-garment outfit into about a
+ * minute of waiting when each search embedded on its own.
+ */
+export async function searchProductsMany({
+  queries,
+  filters = EMPTY_FILTERS,
+  limit = 6,
+}: {
+  queries: readonly string[];
+  filters?: ProductFilters;
+  limit?: number;
+}): Promise<ScoredProduct[][]> {
+  if (queries.length === 0) return [];
+
+  if (!isSupabaseConfigured()) {
+    return searchLocalMany({ queries, filters, limit });
   }
 
-  const vectors = await getCatalogueVectors();
-  const scored: ScoredProduct[] = CATALOGUE.map((product, index) => ({
-    ...product,
-    similarity: cosineSimilarity(queryVector, vectors[index] ?? []),
-  }));
+  const queryVectors = canAttemptQueryEmbed()
+    ? await tryEmbedAll(queries)
+    : null;
 
-  return filterProducts(scored, { ...filters, ids: null })
-    .filter((product) => product.similarity >= SIMILARITY_THRESHOLD)
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, limit);
+  if (queryVectors) {
+    try {
+      return await Promise.all(
+        queryVectors.map((embedding) =>
+          matchProducts({ embedding, filters, limit }),
+        ),
+      );
+    } catch {
+      // RPC or vector mismatch: still answer with keywords.
+    }
+  }
+
+  const catalogue = await selectProducts({ ...filters, ids: null });
+  return queries.map((query) => rankByLexicalMatch(catalogue, query, limit));
 }
 
 export async function searchProducts({
@@ -118,25 +165,13 @@ export async function searchProducts({
   filters?: ProductFilters;
   limit?: number;
 }): Promise<ScoredProduct[]> {
-  if (!isSupabaseConfigured()) {
-    return searchLocal({ query, filters, limit });
-  }
+  const [results] = await searchProductsMany({
+    queries: [query],
+    filters,
+    limit,
+  });
 
-  const queryVector = canAttemptQueryEmbed() ? await tryEmbed(query) : null;
-  if (queryVector) {
-    try {
-      return await matchProducts({
-        embedding: queryVector,
-        filters,
-        limit,
-      });
-    } catch {
-      // RPC or vector mismatch: still answer with keywords.
-    }
-  }
-
-  const catalogue = await selectProducts({ ...filters, ids: null });
-  return rankByLexicalMatch(catalogue, query, limit);
+  return results ?? [];
 }
 
 /**
@@ -170,17 +205,16 @@ export async function relatedProducts(
     return asScored(rest, 0.4);
   }
 
-  if (process.env.VERCEL !== "1") {
-    const matches = await searchLocal({
-      query: toEmbeddingText(product),
-      filters: EMPTY_FILTERS,
-      limit: limit + 1,
-    });
-    const neighbours = matches
-      .filter((match) => match.id !== product.id)
-      .slice(0, limit);
-    if (neighbours.length > 0) return neighbours;
-  }
+  const [matches] = await searchLocalMany({
+    queries: [toEmbeddingText(product)],
+    filters: EMPTY_FILTERS,
+    limit: limit + 1,
+  });
+
+  const neighbours = (matches ?? [])
+    .filter((match) => match.id !== product.id)
+    .slice(0, limit);
+  if (neighbours.length > 0) return neighbours;
 
   return asScored(
     CATALOGUE.filter(

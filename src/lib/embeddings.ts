@@ -228,3 +228,20 @@ export async function tryEmbed(text: string): Promise<number[] | null> {
     return null;
   }
 }
+
+/**
+ * Batch form of `tryEmbed`.
+ *
+ * Hugging Face throttles concurrent requests hard — three parallel calls take
+ * ~15s each, while the same three inputs in one request take ~2s — so anything
+ * embedding more than one string must come through here.
+ */
+export async function tryEmbedAll(
+  texts: readonly string[],
+): Promise<number[][] | null> {
+  try {
+    return await embedAll(texts);
+  } catch {
+    return null;
+  }
+}
