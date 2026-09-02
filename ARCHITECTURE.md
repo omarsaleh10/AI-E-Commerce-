@@ -16,14 +16,14 @@ tool calls**.
 The seed catalogue is **45 products across 7 categories** (including dresses),
 bundled as a TypeScript literal so the storefront works with nothing but a Groq
 key. Once Supabase is configured, `/admin` can add, edit, and delete rows in
-Postgres; those writes re-embed on save, so a new product is immediately
-findable by meaning. It is
+Postgres; those writes re-embed on save when an embedder is available. It is
 still a demo/portfolio application — there is no checkout, no payment, and no
 inventory. Shopper sign-in is optional (GitHub or an email magic link via
-Supabase Auth) and syncs the cart; guests can still browse and add to cart.
-`/admin` stays a shared password, not a shopper OAuth account. Everything else
-(semantic search, tool calling, cart, theming, responsive design, SEO metadata,
-the branded navigation wait) is genuinely implemented rather than mocked.
+Supabase Auth) and syncs the cart, wishlist, and recent searches; guests can
+still browse, add to cart, and save pieces. `/admin` stays a shared password,
+not a shopper OAuth account. The live site is meant to run on **Vercel** (Hobby
+is enough); local Transformers.js cannot load there, so production search uses
+Hugging Face or a keyword fallback.
 
 Three ideas define the architecture:
 
@@ -34,11 +34,15 @@ Three ideas define the architecture:
 2. **Every external service is optional.** Missing Supabase falls back to the
    bundled catalogue with in-process vector search and hides Sign in. Missing
    Groq disables only the chat. Missing `ADMIN_PASSWORD` / `SUPABASE_SECRET_KEY`
-   disables only `/admin`. The app never crashes on absent configuration; it
-   renders setup instructions instead.
-3. **Semantic search is one primitive reused four ways** — the navbar dialog,
-   the shop page when `?q=` is set, assistant tool calls, and "you might also
-   like" recommendations all hit the same embedding + cosine-similarity path.
+   disables only `/admin`. Missing `HF_TOKEN` on Vercel drops query embeddings
+   to keyword matching; related products still work from stored vectors. The
+   app never crashes on absent configuration; it renders setup instructions
+   instead.
+3. **Catalogue search is one primitive reused four ways** — the navbar dialog,
+   the shop page when `?q=` is set, and assistant tool calls all hit
+   `searchProducts` (vector when an embedder is available, otherwise lexical).
+   "You might also like" is a fifth path that **does not embed at request time**:
+   it compares stored `products.embedding` rows in Postgres.
 
 ---
 
@@ -58,7 +62,8 @@ Three ideas define the architecture:
 | Assistant markdown | `streamdown ^2.6.0` (streaming-safe renderer; incomplete markdown is fine) |
 | LLM provider       | Groq via `@ai-sdk/groq ^4.0.30`                                        |
 | LLM model          | `openai/gpt-oss-120b` (overridable with `GROQ_MODEL`)                  |
-| Embeddings         | Transformers.js (`@huggingface/transformers ^4.2.0`), model `onnx-community/all-MiniLM-L6-v2-ONNX`, **384 dimensions**, runs locally |
+| Embeddings         | Same MiniLM-L6 **384-d** space everywhere. Local / seed: Transformers.js (`@huggingface/transformers ^4.2.0`, `onnx-community/all-MiniLM-L6-v2-ONNX`). Vercel: Hugging Face Inference (`sentence-transformers/all-MiniLM-L6-v2`) when `HF_TOKEN` is set; otherwise keyword fallback. Never load ONNX on Vercel. |
+| Hosting            | Vercel (Hobby). `output: "standalone"`, Node `>=20`, `@vercel/analytics` |
 | Database           | Supabase Postgres (`@supabase/supabase-js ^2.112.4`) + `pgvector`      |
 | Shopper Auth       | Supabase Auth via `@supabase/ssr` `0.12.5` (GitHub + email magic link) |
 | URL state          | `nuqs ^2.10.0`                                                         |
@@ -97,14 +102,20 @@ place with `onConflict: "id"` rather than duplicating rows.
 
 Defined in `.env.example`; real values live in `.env.local` (gitignored).
 
-| Purpose       | Preferred name                         | Also accepted                                   |
-| ------------- | -------------------------------------- | ----------------------------------------------- |
-| Project URL   | `NEXT_PUBLIC_SUPABASE_URL`             | `SUPABASE_URL`                                  |
-| Read key      | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_ANON_KEY` |
-| Write key     | `SUPABASE_SECRET_KEY`                  | `SUPABASE_SERVICE_ROLE_KEY`                     |
-| Admin password | `ADMIN_PASSWORD`                      | —                                               |
-| LLM key       | `GROQ_API_KEY`                         | —                                               |
-| LLM model     | `GROQ_MODEL`                           | defaults to `openai/gpt-oss-120b`               |
+| Purpose        | Preferred name                         | Also accepted                                   |
+| -------------- | -------------------------------------- | ----------------------------------------------- |
+| Public origin  | `NEXT_PUBLIC_SITE_URL`                 | Vercel `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL` at build |
+| Project URL    | `NEXT_PUBLIC_SUPABASE_URL`             | `SUPABASE_URL`                                  |
+| Read key       | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_ANON_KEY` |
+| Write key      | `SUPABASE_SECRET_KEY`                  | `SUPABASE_SERVICE_ROLE_KEY`                     |
+| Admin password | `ADMIN_PASSWORD`                       | —                                               |
+| LLM key        | `GROQ_API_KEY`                         | —                                               |
+| LLM model      | `GROQ_MODEL`                           | defaults to `openai/gpt-oss-120b`               |
+| Query embeddings (Vercel) | `HF_TOKEN`                    | `HUGGINGFACE_API_KEY`                           |
+
+`NEXT_PUBLIC_SITE_URL` is inlined at **build** time (`src/lib/site-url.ts`).
+Do not set it to `http://localhost:3000` in the Vercel project or Open Graph,
+sitemap, and robots will bake in localhost. Local default is still localhost.
 
 Multiple names are accepted because Supabase is mid-migration between key
 systems (legacy anon JWT vs. new `sb_publishable_…`), and the dashboard suggests
@@ -126,7 +137,7 @@ rather than an unprotected one. Shopper GitHub accounts never unlock `/admin`.
 ## 5. Directory map
 
 ```
-next.config.ts                    # tracing root, onnxruntime-node external, WebP-only images
+next.config.ts                    # standalone, security headers, onnxruntime-node external, WebP-only images
 eslint.config.mjs                 # next/core-web-vitals + no-explicit-any + inline type imports
 tsconfig.json                     # strict + extra safety flags (see §16)
 .env.example                      # accepted env names; copy to .env.local
@@ -135,7 +146,9 @@ components.json                   # shadcn/ui (Base UI, lucide, zinc)
 
 src/
   app/                            # App Router
-    layout.tsx                    # Root layout: fonts, providers, header/footer, TrailLoader, AssistantBubble, AssistantSheet, Toaster
+    icon.svg                      # Favicon: three trail-blaze diamonds on sand
+    apple-icon.png                # 180×180 home-screen icon
+    layout.tsx                    # Root layout: fonts, providers (cart + wishlist + search memory), header/footer, TrailLoader, AssistantBubble, AssistantSheet, Toaster, Vercel Analytics
     page.tsx                      # Landing page (static, revalidate = 3600)
     loading.tsx                   # Route fallback: trail-blaze wait
     globals.css                   # Tailwind v4 @theme tokens, light + dark palettes, trail-loader motion
@@ -161,8 +174,8 @@ src/
       page.tsx                    # Password-gated catalogue editor (dynamic, noindex)
       loading.tsx                 # Trail-blaze wait
       actions.ts                  # Server actions: sign in/out + product create/update/delete
-    api/chat/route.ts             # POST handler: streamText + the two AI tools
-    api/search/route.ts           # GET handler: live suggestions for the navbar search
+    api/chat/route.ts             # POST handler: streamText + the two AI tools, maxDuration 60
+    api/search/route.ts           # GET handler: cached live suggestions for the navbar search
 
   components/
     site-header.tsx               # Server. Sticky navbar, announcement bar, SiteSearch
@@ -187,6 +200,7 @@ src/
     auth/
       login-form.tsx              # Client. GitHub button + magic-link field
       auth-status.tsx             # Server. Sign in link or avatar → /account; hidden without env
+      sign-out-button.tsx         # Client. Signs out then clears in-memory cart/wishlist (server-only sign-out left stale guest storage)
 
     admin/
       admin-login.tsx             # Client. Single password field -> signInAction
@@ -203,12 +217,23 @@ src/
       product-carousel.tsx        # Client. Generative UI for search_products results
 
     product/
-      related-products.tsx        # Server async + skeleton. Vector-similarity recommendations
+      related-products.tsx        # Server async + skeleton. Stored-vector neighbours (no embedder)
+      size-picker.tsx             # Client. XS–XL on the PDP; size travels with the cart line
 
     shop/
       filter-rail.tsx             # Client. FilterRail + ActiveFilterChips (facets and q)
       filter-sheet.tsx            # Client. Mobile wrapper putting FilterRail in a Sheet
       sort-select.tsx             # Client. Native <select> bound to the ?sort param
+
+    search/
+      search-memory-provider.tsx  # Client. Recent queries; signed-in rows go to saved_searches
+      record-shop-search.tsx      # Client. Records ?q= from the shop page
+      saved-searches.tsx          # Client. Account-page list of remembered queries
+
+    wishlist/
+      wishlist-provider.tsx       # Client. Context; guest localStorage, signed-in wishlist_items
+      wishlist-button.tsx         # Client. Heart on product cards
+      wishlist-sheet.tsx          # Client. Saved-pieces drawer
 
     ui/                           # shadcn/ui generated primitives (Base UI based)
       button, sheet, badge, separator, skeleton, sonner, scroll-area, dialog, input   # in use
@@ -217,8 +242,10 @@ src/
   lib/
     types.ts                      # SOURCE OF TRUTH: zod schemas for Product, filters, sort
     catalogue.ts                  # The 45 seed products + toEmbeddingText()
-    embeddings.ts                 # Transformers.js pipeline, embed() / embedAll()
-    supabase.ts                   # server-only. Session-less catalogue reads: selectProducts(), matchProducts()
+    embeddings.ts                 # embed() / embedAll() / tryEmbedAll(); HF on Vercel, Transformers locally
+    lexical-search.ts             # Keyword ranking when a query vector cannot be produced
+    site-url.ts                   # Canonical origin for metadata, sitemap, robots
+    supabase.ts                   # server-only. Catalogue reads + match_products / match_related_products
     supabase/
       public-env.ts               # NEXT_PUBLIC_ URL + key; null when Auth cannot run
       browser.ts                  # createBrowserClient for Auth + cart_items
@@ -226,7 +253,7 @@ src/
     shopper.ts                    # server-only. Profile via getClaims(); never getSession() for authz
     auth-paths.ts                 # safeInternalPath() for post-login redirects
     cart-storage.ts               # Guest localStorage + signed-in cart_items merge/persist
-    products.ts                   # server-only. FACADE: Supabase-or-local decision lives here
+    products.ts                   # server-only. FACADE: fetch / searchProducts / searchProductsMany / relatedProducts
     admin-products.ts             # server-only. Secret-key writes; re-embeds on every save
     admin-auth.ts                 # server-only. Password check, session cookie, requireAdmin()
     product-form.ts               # Shared admin form contract (no server-only): schema + echo state
@@ -234,6 +261,7 @@ src/
     filter-params.ts              # nuqs parsers, loaders, serializers (filters, sort, q)
     env.ts                        # server-only. Lazy, memoised, per-service env validation
     ai/schemas.ts                 # Tool input/output schemas + the ChatMessage type
+    ai/catalogue-context.ts       # Cached name-only stock list injected into the assistant prompt
     nav.ts                        # Category display copy + representative imagery
     slug.ts                       # toSlug() / findBySlug()
     colors.ts                     # Colour-name -> swatch hex map + KNOWN_COLORS for the admin form
@@ -249,6 +277,8 @@ supabase/
   02_match_products.sql           # The similarity-search RPC
   03_add_dresses.sql              # Widens the category check on existing projects
   04_shopper_auth.sql             # profiles + cart_items, RLS, grants, Auth trigger
+  05_shopper_extras.sql           # cart size, wishlist_items, saved_searches
+  06_match_related_products.sql   # Neighbours from a product's stored embedding
 
 public/
   hero-ridgeline.webp             # Landing hero
@@ -302,9 +332,40 @@ picture on signup. RLS: own row select/update/insert. Column grant on update is
 `display_name, avatar_url` only.
 
 **`cart_items`** — signed-in cart. Identity PK, `user_id` + `product_id`
-(unique, both cascade), `quantity` 1–99, index on `user_id`. RLS:
-select/insert/update/delete own rows; UPDATE has `USING` and `WITH CHECK`.
-Sequence is granted to `authenticated`. Guest carts stay in the browser.
+(both cascade), `quantity` 1–99, index on `user_id`. After
+`05_shopper_extras.sql` each line also has `size` (1–24 chars, default
+`One size`) and uniqueness is `(user_id, product_id, size)` so XS and M of
+the same jacket are separate rows. RLS: select/insert/update/delete own
+rows; UPDATE has `USING` and `WITH CHECK`. Sequence is granted to
+`authenticated`. Guest carts stay in the browser.
+
+### Shopper extras (`supabase/05_shopper_extras.sql`)
+
+Run after `04_shopper_auth.sql`. Same `(select auth.uid())` pattern; `anon`
+has no access.
+
+**`wishlist_items`** — signed-in saved pieces. Unique `(user_id, product_id)`,
+index on `user_id`. RLS: own-row select/insert/delete. Guest wishlists stay
+in `localStorage`.
+
+**`saved_searches`** — recent shop and assistant queries. Unique
+`(user_id, query)`, `source` is `shop` or `assistant`, query length 2–160.
+Newest write wins on conflict. Index `(user_id, created_at desc)`.
+
+### Related products (`supabase/06_match_related_products.sql`)
+
+```sql
+public.match_related_products(
+  source_id uuid,
+  match_count int default 4,
+  similarity_threshold float default 0.15
+) returns table (…same columns as match_products…)
+```
+
+Joins `products` to itself on the **stored** embedding. No query-time model.
+Granted to `anon` and `authenticated`. The PDP Suspense rail calls this RPC
+and falls back to same-category siblings if the function is missing or the
+source row has a null vector.
 
 ### The similarity RPC (`supabase/02_match_products.sql`)
 
@@ -363,18 +424,32 @@ data. It is the single place that decides between Postgres and the local
 fallback:
 
 ```
-fetchProducts(filters)      -> isSupabaseConfigured() ? selectProducts()  : filterProducts(CATALOGUE)
-searchProducts({query,...}) -> isSupabaseConfigured() ? matchProducts()   : in-process cosine search
-findProductBySlug(slug)     -> fetchProducts() then findBySlug()
-relatedProducts(product, 4) -> searchProducts(toEmbeddingText(product), limit+1), minus itself
+fetchProducts(filters)         -> isSupabaseConfigured() ? selectProducts() : filterProducts(CATALOGUE)
+searchProducts({query,...})    -> searchProductsMany([query])[0]
+searchProductsMany({queries})  -> one batched embed, then match_products per vector
+                                  (or rankByLexicalMatch when no embedder)
+findProductBySlug(slug)        -> fetchProducts() then findBySlug()
+relatedProducts(product, 4)    -> match_related_products(id) when Supabase is up;
+                                  otherwise local cosine / same-category fallback
 ```
 
-The local fallback embeds the whole bundled catalogue once per process (memoised in
-a module-level promise) and does a plain dot product, so the storefront *and*
-the assistant remain fully functional with nothing but a `GROQ_API_KEY`.
-Admin-created products exist only in Postgres; they disappear from the grid if
-Supabase credentials are removed, because `CATALOGUE` is a TypeScript literal
-and is never written to.
+`searchProductsMany` exists because Hugging Face **serialises concurrent
+requests**. Three parallel `tryEmbed` calls take ~15s each; the same three
+strings in one `embedAll` take ~2s. The assistant's outfit search therefore
+embeds every garment query in a single HTTP call, then fans out the
+`match_products` RPCs.
+
+When `canAttemptQueryEmbed()` is false (Vercel without `HF_TOKEN`), or the
+hosted embedder fails, both search paths fall back to
+`rankByLexicalMatch` in `src/lib/lexical-search.ts` so the navbar and
+assistant always return.
+
+The local fallback embeds the whole bundled catalogue once per process
+(memoised, and **never** on Vercel) and does a plain dot product, so the
+storefront *and* the assistant remain fully functional with nothing but a
+`GROQ_API_KEY` on a local machine. Admin-created products exist only in
+Postgres; they disappear from the grid if Supabase credentials are removed,
+because `CATALOGUE` is a TypeScript literal and is never written to.
 
 `supabase.ts`, `products.ts`, `admin-products.ts`, `admin-auth.ts`, and `env.ts`
 all import `"server-only"`, which makes it a build error to pull them into a
@@ -416,9 +491,12 @@ Four things are worth knowing:
 - **Every action re-checks.** A server action is a public POST endpoint whatever
   rendered its form, so `requireAdmin()` runs inside the action rather than
   relying on the page-level gate.
-- **Saves re-embed.** `insertProduct` / `updateProduct` write the row and its
-  `vector(384)` in one statement, so a product is never visible to the grid while
-  still invisible to semantic search, the assistant, or "you might also like".
+- **Saves re-embed when they can.** `insertProduct` / `updateProduct` call
+  `tryEmbed`. Locally that writes the `vector(384)` in the same statement as
+  the row. On Vercel without `HF_TOKEN` the vector is omitted so the save
+  still succeeds; the product stays in the grid and in related-by-category
+  fallbacks, but is invisible to `match_products` until it is re-saved with
+  an embedder.
 - **Slug conflicts are caught in the action.** Slugs are derived from names and
   not a stored column (see §10), so there is no unique index to lean on; the
   action scans for a name that slugifies the same and reports it as a field
@@ -461,21 +539,30 @@ shop render.
 
 ## 8. Semantic search pipeline
 
-`src/lib/embeddings.ts`:
+`src/lib/embeddings.ts` — same 384-d MiniLM space as the seeded rows. Mixing
+another model without re-seeding silently corrupts every score.
 
-- Model: `onnx-community/all-MiniLM-L6-v2-ONNX`, **384 dimensions**.
-- Runs **locally** via Transformers.js — no API key, no quota, no per-call cost.
-  The tradeoff is a one-time ~25 MB model download on the first call per process.
-- The pipeline is memoised in a module-scope promise so the model loads exactly
-  once and stays warm.
-- `embedAll(texts)` uses `{ pooling: "mean", normalize: true }`. **The
-  `normalize: true` is critical**: it is what makes cosine distance in Postgres
-  equivalent to a dot product, and what makes `1 - distance` a clean 0–1 score.
-- `Tensor.tolist()` is typed loosely, so the output shape is validated with zod
-  (`array(array(number).length(384))`) at that boundary.
+| Environment | How a query is embedded |
+| ----------- | ----------------------- |
+| Local / seed / Docker (`VERCEL` unset) | Transformers.js, `onnx-community/all-MiniLM-L6-v2-ONNX`. Lazy `import()`, memoised pipeline. First call downloads ~25 MB. `{ pooling: "mean", normalize: true }`. |
+| Vercel with `HF_TOKEN` | `POST` to `router.huggingface.co/hf-inference/.../pipeline/feature-extraction` for `sentence-transformers/all-MiniLM-L6-v2`. 8s abort. Response is L2-normalised here (token matrices are mean-pooled). In-process cache, 200 entries. |
+| Vercel without a token | `canAttemptQueryEmbed()` is false. Search never starts ONNX. Keyword fallback. |
 
-This module deliberately imports neither `server-only` nor anything from
-Next.js, so `scripts/seed.ts` can reuse it under plain Node via `tsx`.
+**Never call `pipeline()` on Vercel.** `onnxruntime-node` hangs the serverless
+function, which is what made similar items, navbar search, and the assistant
+spin forever after the first deploy.
+
+- `tryEmbed` / `tryEmbedAll` return `null` instead of throwing when the
+  embedder is unavailable, so callers can fall back.
+- `embedAll` is the only path that talks to HF or Transformers. Anything that
+  embeds more than one string **must** go through it — concurrent HF calls
+  are rate-limited into multi-second waits each.
+- This module deliberately imports neither `server-only` nor anything from
+  Next.js, so `scripts/seed.ts` can reuse it under plain Node via `tsx`.
+
+Navbar `GET /api/search` wraps `searchProducts` in `unstable_cache`
+(`revalidate: 120`). The dialog aborts after 12s and shows an error instead
+of spinning.
 
 **What gets embedded** is not the description alone. `toEmbeddingText()` in
 `catalogue.ts` concatenates name + category + colour + description, so
@@ -488,18 +575,17 @@ attribute-flavoured queries ("something warm in red") still match well:
 Similarity threshold is **0.15** in both paths (the SQL function's default
 parameter and `SIMILARITY_THRESHOLD` in `products.ts`).
 
-**Four consumers, one function.** `searchProducts` is the only search entry
+**Four search consumers, one function.** `searchProducts` (and
+`searchProductsMany` for the assistant) is the only query-time search entry
 point. The navbar dialog and `/api/search` ask it for 6 live suggestions; the
-shop page asks it for 20 when `?q=` is set (then sorts the scored list with the
-same `sort` param as a plain browse); the assistant's `search_products` tool
-asks it for 6; "you might also like" seeds it with `toEmbeddingText(product)`
-instead of a shopper question.
+shop page asks it for 20 when `?q=` is set; the assistant asks it for 6 (or
+2–3 per garment when styling). "You might also like" does **not** go through
+`searchProducts` anymore — see `match_related_products` in §6.
 
-**Native-module constraint:** Transformers.js loads `onnxruntime-node`, a native
-addon. This forces two things — `serverExternalPackages: ["@huggingface/transformers", "onnxruntime-node"]`
-in `next.config.ts` to keep the `.node` binaries out of the bundler graph, and
-the **Node runtime** (not Edge) for every route that embeds: `/api/chat`,
-`/api/search`, and `/admin`.
+**Native-module constraint:** Transformers.js still loads `onnxruntime-node`
+locally and for `npm run seed`. `serverExternalPackages` keeps the `.node`
+binaries out of the bundler. Production request paths must not call that
+pipeline. Routes stay on the **Node runtime** (not Edge).
 
 ---
 
@@ -507,30 +593,60 @@ the **Node runtime** (not Edge) for every route that embeds: `/api/chat`,
 
 ### Server: `src/app/api/chat/route.ts`
 
-- `maxDuration = 30`, default Node runtime.
+- `maxDuration = 60`, default Node runtime.
 - Guard: returns 503 if `isGroqConfigured()` is false.
 - Incoming messages are validated with `validateUIMessages<ChatMessage>()`;
   malformed bodies get a 400.
-- `streamText({ model: groq(env.GROQ_MODEL), system: SYSTEM_PROMPT, messages, stopWhen: isStepCount(4), tools })`
+- System prompt is built per request: live `CATEGORIES`, a cached name-only
+  stock list from `getCatalogueContext()` (`unstable_cache`, 300s), and the
+  store policies. The stock list is only so the model can *reason*; it must
+  still call `search_products` so the shopper gets clickable cards.
+- `streamText({ …, messages: convertToModelMessages(messages, { tools }), stopWhen: isStepCount(4), tools })`
 - Responds with `result.toUIMessageStreamResponse()`.
 
 **`stopWhen: isStepCount(4)` is essential and easy to break.** The AI SDK
 default stops after a single step, which would end the turn on the tool call and
-never produce a spoken reply. Four steps allow *search → filter → speak* within
-one turn.
+never produce a spoken reply. Four steps are enough now that an outfit is
+*one* batched search → optional filter → speak. Sequential per-garment searches
+were the 132-second Vercel-killer (each Groq step re-read a growing context).
 
-The system prompt injects the live `CATEGORIES` list, and instructs the model to
-pass shopper *intent* rather than keywords (because the search is semantic), to
-never invent products, prices or availability, and to write compact markdown
-(`**bold**` names, short lists) because replies render through Streamdown and
-the product cards already show matches.
+**Prompt rules that override everything else** (keep them at the *top* of the
+string — buried mid-prompt they were ignored):
+
+1. Stay in scope. Decline general knowledge, news, coding, medicine, law,
+   money. One friendly sentence, then steer back to shopping.
+2. Never name another brand or shop, even to say we do not carry it, even if
+   the shopper said the name first.
+3. Show, do not offer. If a garment is mentioned, search in this turn. Never
+   end on "let me know if you'd like to see it."
+
+The model is also told to read occasion, season, weather, budget, and the
+shopper's own words about who they are dressing; to build a full look in one
+search; and to stay under ~120 words because the cards already show price
+and image.
 
 ### The two tools
 
 | Tool              | Input                                          | Output                          |
 | ----------------- | ---------------------------------------------- | ------------------------------- |
-| `search_products` | `query` (required, min 2 chars) + optional `category`, `color`, `minPrice`, `maxPrice` | `{ query, products: ScoredProduct[] }` (limit **6**) |
+| `search_products` | `queries` (1–7 strings) + optional `category`, `color`, `minPrice`, `maxPrice` | `{ query, products, alternatives }` |
 | `update_filters`  | all four constraints, all optional             | `{ filters: ProductFilters, matched: number }` |
+
+`MAX_SEARCH_QUERIES` is **7** (one per category). Cap it at 4 and a browse
+question like "what do you have for men" is rejected by Groq
+(`invalid_request_error`) before `execute` runs. The prompt asks for one or
+two *broad* queries on browse, and one query per garment on outfits.
+
+A specific ask (one query plus a colour or category — inferred from the
+query text if the model omits them) returns **one pick** in `products` and
+up to two nearby pieces in `alternatives`. Browse questions (one query, no
+colour/category) return up to four equal picks and no alternatives. Outfit
+searches (2+ queries) return the first hit per garment. Duplicates are
+dropped. `toModelOutput` labels the pick versus “also consider” so the
+model recommends only the first card. The carousel features a single pick
+and an “Also consider” row when alternatives exist. Passing the same
+`tools` object into `convertToModelMessages` keeps that trim on replayed
+history.
 
 Schemas live in `src/lib/ai/schemas.ts` with `.describe()` on every field —
 those descriptions are the model's actual documentation, so editing them changes
@@ -592,12 +708,13 @@ two launchers never compete.
 | `/`                  | **Static**, `revalidate = 3600` | Prerendered; hourly ISR window picks up catalogue edits without a redeploy |
 | `/shop`              | **Dynamic**                   | Reads `searchParams` for filters, sort, and `q` |
 | `/products/[slug]`   | **Dynamic**                   | Per-slug data plus a streamed Suspense boundary |
-| `/admin`             | **Dynamic**, `maxDuration = 60`, noindex | Reads a session cookie; saves run the embedder  |
+| `/admin`             | **Dynamic**, `maxDuration = 60`, noindex | Reads a session cookie; saves try to embed      |
 | `/login`             | **Dynamic**, noindex-able via robots     | Redirects if `getClaims()` already has a shopper |
 | `/account`           | **Dynamic**, `robots: noindex`           | Requires shopper claims; otherwise `/login`      |
 | `/auth/callback`     | Dynamic route handler                    | PKCE `exchangeCodeForSession`, then `next` path  |
-| `/api/chat`          | Dynamic, Node runtime, `maxDuration = 30` | Native embedding addon, streaming response      |
-| `/api/search`        | Dynamic, Node runtime, `maxDuration = 30` | Live suggestions for the navbar dialog          |
+| `/api/chat`          | Dynamic, Node runtime, `maxDuration = 60` | Groq stream + batched catalogue search          |
+| `/api/search`        | Dynamic, Node runtime, `maxDuration = 30` | Cached live suggestions for the navbar dialog   |
+| `/icon.svg`, `/apple-icon.png` | Static (file convention)     | Replaced the default Next.js `favicon.ico`      |
 | `/robots.txt`, `/sitemap.xml` | Static               | Sitemap from the bundled catalogue; robots disallow `/api/`, `/admin`, `/account`, `/auth/` |
 
 Each of `/`, `/shop`, `/products/[slug]`, `/admin`, `/login`, and `/account`
@@ -615,8 +732,9 @@ time. The sitemap sidesteps the same problem by generating from `CATALOGUE`
 rather than querying Postgres.
 
 **Streaming:** the product page wraps `<RelatedProducts>` in `<Suspense>` with a
-skeleton fallback, because computing recommendations requires running the
-embedding model and is slower than the rest of the page.
+skeleton fallback. The rail is one SQL round-trip (`match_related_products`);
+the skeleton is still useful on a cold connection. Errors in the rail render
+nothing rather than hanging the page.
 
 **Category pages are query strings, not routes.** `/shop?category=jackets`
 rather than `/categories/jackets`, so the nav, the filter rail, and the
@@ -671,9 +789,11 @@ Four independent writers, one contract: `FilterRail`/`ActiveFilterChips`
 A command-palette dialog in the header, opened by the trigger or `⌘K` /
 `Ctrl+K`. The shortcut label is chosen after mount so the server HTML does not
 guess the OS. Live results debounce against `GET /api/search?q=…` (min 2
-characters, max 6 products, same `searchProducts` primitive). While that fetch
-is in flight the dialog shows `<TrailBlazes>` and calls `signalBusy()` /
-`signalIdle()` so the global trail runs too (see §13). Submitting, or clicking
+characters, max 6 products, same `searchProducts` primitive, cached 120s).
+The client aborts after 12s and shows an error instead of an infinite
+"Searching…" state. While that fetch is in flight the dialog shows
+`<TrailBlazes>` and calls `signalBusy()` / `signalIdle()` so the global trail
+runs too (see §13). Submitting, or clicking
 "View all results", navigates to `/shop?q=…` via `serializeSearch`, which
 deliberately drops leftover category/colour/price/sort so a fresh meaning search
 is not constrained by a previous browse. Product rows in the dialog are plain
@@ -737,8 +857,8 @@ the button's footprint to prevent layout shift.
   layered above at `z-20`. This keeps a clickable card without nesting a
   `<button>` inside an `<a>`, which is invalid HTML.
 - Sheets (`Sheet`/`SheetContent side="left|right"`) back the mobile nav, the
-  cart, the assistant, and the mobile filters. The navbar search is a `Dialog`,
-  not a sheet — it is a command palette, not a drawer.
+  cart, the wishlist, the assistant, and the mobile filters. The navbar search
+  is a `Dialog`, not a sheet — it is a command palette, not a drawer.
 
 ### Product imagery
 
@@ -834,7 +954,8 @@ actions. `/auth/callback` exchanges the PKCE `code` and redirects to a
 same-origin `next` path (`safeInternalPath`). The header shows Sign in or an
 avatar linking to `/account` (name, email, picture, sign out).
 
-Configure once in the dashboard (not in code): run `04_shopper_auth.sql`;
+Configure once in the dashboard (not in code): run `04_shopper_auth.sql` and
+`05_shopper_extras.sql`;
 Authentication → URL config (Site URL + `http://localhost:3000/auth/callback`
 on the allow list); enable **Email** magic links and **GitHub**. Paste the
 GitHub Client ID/secret. The authorized redirect is the **Supabase**
@@ -863,6 +984,22 @@ external state library.
 - The drawer shows a free-shipping progress line against a **$150** threshold,
   and “Saved to your account” when `synced`.
 - **Checkout is intentionally a toast, not a flow.**
+- **Size:** the PDP `SizePicker` (XS–XL) is a demo; every piece still ships as
+  shown. The chosen size is stored on the cart line. Signed-in uniqueness is
+  `(user_id, product_id, size)`.
+
+### Wishlist and search memory
+
+Same guest / signed-in split as the cart. `WishlistProvider` hydrates from
+`localStorage` (`trailmark.wishlist.v1`) or `wishlist_items`.
+`SearchMemoryProvider` records shop `?q=` and assistant `search_products`
+queries; signed-in rows go to `saved_searches` and appear on `/account`.
+
+**Sign-out must be a Client Component** (`SignOutButton`). A server-only
+`signOutShopper` left the in-memory cart and wishlist in the root-layout
+providers until refresh, and could write the account cart back into guest
+storage. The button signs out, then clears those providers without persisting
+the signed-in bag as a guest bag.
 
 ---
 
@@ -887,10 +1024,12 @@ project regresses.
    `src/components/ui/**` is exempt from the import-style rule since it is
    generated.
 5. **`server-only` guards** `env.ts`, `supabase.ts`, `products.ts`,
-   `admin-products.ts`, `admin-auth.ts`, `shopper.ts`, and
-   `src/lib/supabase/server.ts`. The secret key never crosses into a Client
-   Component. `public-env.ts` is deliberately not `server-only` so the browser
-   client and middleware can share it.
+   `admin-products.ts`, `admin-auth.ts`, `shopper.ts`,
+   `src/lib/ai/catalogue-context.ts`, and `src/lib/supabase/server.ts`. The
+   secret key never crosses into a Client Component. `public-env.ts` is
+   deliberately not `server-only` so the browser client and middleware can
+   share it. `embeddings.ts` is also not `server-only` so the seed script can
+   import it.
 6. **Env validation is lazy and memoised**, so `next build` and unrelated routes
    work without secrets present.
 7. **Comments explain *why*, never *what*.** The existing comments document
@@ -906,11 +1045,11 @@ project regresses.
 Do not treat these as bugs:
 
 - No checkout, payment, shipping, tax, or inventory.
-- Shopper accounts exist (GitHub or magic link) with a synced cart; there are
-  still no orders or wishlists. `/admin` is a single shared password, not a
-  user table — no roles, no audit trail, and shopper GitHub accounts cannot
-  write the catalogue.
-- No product variants — no size or fit selection, one image per product.
+- Shopper accounts exist (GitHub or magic link) with a synced cart, wishlist,
+  and recent searches. There are still no orders. `/admin` is a single shared
+  password, not a user table — no roles, no audit trail, and shopper GitHub
+  accounts cannot write the catalogue.
+- Size on the PDP is a demo picker, not real inventory. One image per product.
 - No image upload: `/admin` takes an https URL or a path into `public/products`.
 - No reviews, ratings, or stock levels.
 - No pagination. The seed is 45 products; `/admin` can grow the catalogue, and
@@ -920,8 +1059,9 @@ Do not treat these as bugs:
   pages behind them.
 - The global trail is a top bar, not a blocking overlay. Add-to-cart does not
   drive it; chat streaming has its own local wait.
-- `metadataBase` and the sitemap/robots URLs are hardcoded to
-  `http://localhost:3000` and must be changed before any real deployment.
+- `metadataBase`, sitemap, and robots use `getSiteUrl()`
+  (`NEXT_PUBLIC_SITE_URL` at build time, then Vercel hostnames, then
+  localhost). Set the public URL in Vercel **before** the production build.
 - The sitemap is generated from `CATALOGUE`, so products added in `/admin` do
   not appear in it. Changing that would make `next build` depend on the database.
 - Four installed shadcn primitives are currently unused: `card`,
@@ -936,15 +1076,18 @@ Every one of these cost real debugging time.
 1. **Font variables must be on `<html>`, not `<body>`** (see §12). Symptom: the
    entire site silently renders in Times.
 2. **`stopWhen: isStepCount(4)`** — without it the assistant calls a tool and
-   never speaks.
+   never speaks. Do not raise this to "one search per garment": sequential
+   Groq steps re-read the whole conversation and an outfit took ~132s.
 3. **`normalize: true` on the embedder** is what makes the Postgres cosine math
    valid. Removing it silently corrupts every similarity score.
 4. **`ORDER BY` the raw `<=>` operator**, not the derived `similarity` alias, or
    the HNSW index is bypassed.
 5. **Filter inside `match_products`**, not after it, or constrained searches
    return empty.
-6. **`serverExternalPackages`** is mandatory for `onnxruntime-node`; the `.node`
-   binaries fail to resolve at runtime without it.
+6. **`serverExternalPackages`** is mandatory for `onnxruntime-node` locally;
+   the `.node` binaries fail to resolve at runtime without it. **Never invoke
+   that pipeline when `process.env.VERCEL === "1"`** — the function hangs and
+   similar items / search / chat spin forever. Use HF or lexical fallback.
 7. **`outputFileTracingRoot: process.cwd()`** — a stray lockfile in the user's
    home directory makes Next infer the wrong workspace root and mistrace server
    files.
@@ -987,6 +1130,20 @@ Every one of these cost real debugging time.
 22. **This is Next 15: session refresh belongs in `src/middleware.ts`.** Newer
     Supabase docs name the file `proxy.ts` (Next 16). Copying that name here
     means cookies never refresh.
+23. **Batch embeddings.** Hugging Face throttles concurrent MiniLM calls
+    (~15s each). One request with N `inputs` is ~2s. `searchProductsMany` and
+    `tryEmbedAll` exist for that reason.
+24. **`search_products.queries` max is 7.** Groq validates the tool schema
+    *before* `execute`. A browse question that sends one query per category
+    fails with `invalid_request_error` if the cap is 4.
+25. **Hard assistant rules belong at the top of the system prompt** and should
+    be restated at the end. Mid-prompt "never name Nike" was ignored; the
+    model echoed the brand and offered to show a shoe later.
+26. **Sign-out that only runs on the server** leaves `CartProvider` /
+    `WishlistProvider` holding the account bag until refresh. Use the client
+    `SignOutButton` and do not write that bag into guest `localStorage`.
+27. **Do not commit `NEXT_PUBLIC_SITE_URL=http://localhost:3000` to Vercel.**
+    It is baked into OG tags at build time.
 
 ---
 
@@ -1006,16 +1163,25 @@ cp .env.example .env.local
    `supabase/01_schema.sql`, then `supabase/02_match_products.sql`. Existing
    projects that already ran those files also need `supabase/03_add_dresses.sql`
    before the next seed, or dresses will fail the category check. For shopper
-   accounts, also run `supabase/04_shopper_auth.sql`.
+   accounts, also run `supabase/04_shopper_auth.sql`, then
+   `05_shopper_extras.sql` (wishlist, saved searches, cart sizes), then
+   `06_match_related_products.sql` (similar items from stored vectors).
 4. Add `SUPABASE_SECRET_KEY`, then `npm run seed`. First run downloads the
-   ~25 MB embedding model.
-5. To edit the catalogue from the browser, add `ADMIN_PASSWORD` and visit
+   ~25 MB embedding model (local Node only).
+5. For production search on Vercel, add `HF_TOKEN` (Hugging Face, free) to
+   the Vercel project — **not** `NEXT_PUBLIC_` — and redeploy. Without it,
+   search and chat still work via keywords; related products do not need it.
+6. To edit the catalogue from the browser, add `ADMIN_PASSWORD` and visit
    `/admin`. Restart the dev server so the new variable is picked up.
-6. Shopper login: Authentication → URL Configuration — Site URL
-   `http://localhost:3000`, redirect allow list
-   `http://localhost:3000/auth/callback`. Enable **Email** (magic link) and
-   **GitHub**. Paste the GitHub Client ID/secret into Authentication →
-   Providers (authorized redirect is the **Supabase** callback URI shown there,
-   not this app's `/auth/callback`). Restart `next dev` after env changes.
+7. Shopper login: Authentication → URL Configuration — Site URL
+   `NEXT_PUBLIC_SITE_URL` (`http://localhost:3000` in dev), redirect allow list
+   `{SITE_URL}/auth/callback` and localhost for local work. Enable **Email**
+   (magic link) and **GitHub**. Paste the GitHub Client ID/secret into
+   Authentication → Providers (authorized redirect is the **Supabase**
+   callback URI shown there, not this app's `/auth/callback`). Restart
+   `next dev` after env changes.
+8. Vercel: set `NEXT_PUBLIC_SITE_URL` to the production origin at **build**
+   time, plus the same secrets as `.env.local` except localhost URLs. Do not
+   paste a whole local env file that still says `localhost:3000`.
 
 The UI tells you which of these steps is outstanding rather than erroring.

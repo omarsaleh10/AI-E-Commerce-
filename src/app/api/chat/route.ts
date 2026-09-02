@@ -10,12 +10,16 @@ import {
   type UpdateFiltersOutput,
 } from "@/lib/ai/schemas";
 import { getGroqEnv, isGroqConfigured } from "@/lib/env";
+import { KNOWN_COLORS } from "@/lib/colors";
 import { fetchProducts, searchProductsMany } from "@/lib/products";
-import { CATEGORIES, EMPTY_FILTERS, type ProductFilters } from "@/lib/types";
+import {
+  CATEGORIES,
+  EMPTY_FILTERS,
+  type Category,
+  type ProductFilters,
+} from "@/lib/types";
 
 export const maxDuration = 60;
-
-const SEARCH_RESULT_LIMIT = 6;
 
 function systemPrompt(catalogue: string): string {
   return `You are the shopping assistant for Trailmark Outfitters, a clothing and gear store with trail roots and a full everyday wardrobe. You work for this store and only this store.
@@ -45,18 +49,53 @@ Ask at most one short clarifying question, and only when you truly cannot pick b
 When asked to style an outfit or "what should I wear", build a complete look: decide the pieces first, put them all in one search, then explain in one or two lines why they work together — colour, formality, layering, weather. Offer one swap or upgrade when it helps. If a needed layer is not in the catalogue, build the outfit from what is here and say which piece the shopper would add themselves.
 
 ## Tools
-- Make exactly one \`search_products\` call per turn. It takes a list of at most ${String(CATEGORIES.length)} descriptions. For a simple request or a browse question ('what do you have for men'), pass one or two broad queries, not one per category. For an outfit, pass one entry per garment. Repeated calls make the shopper wait, so never search twice in a turn.
+- Make exactly one \`search_products\` call per turn. It takes a list of at most ${String(CATEGORIES.length)} descriptions. For a specific item ('a black dress'), pass exactly one query plus \`color\` / \`category\`. For a browse question ('what do you have for men'), pass one or two broad queries with no colour or category. For an outfit, pass one entry per garment. Repeated calls make the shopper wait, so never search twice in a turn.
 - It searches by meaning, so describe the intent rather than keywords.
+- When the shopper named a colour or a category, pass those as \`color\` / \`category\` on the tool so the pick actually matches. "A black dress" is \`color=black\` and \`category=dresses\`.
 - Call \`update_filters\` when the shopper states a hard constraint that should narrow the shop, such as a colour, a category, or a budget. This takes them to the shop page with those filters applied.
 - You may call both: search to show candidates, then update the filters so the shop agrees with the conversation.
 
 ## Grounding
 - Never invent products, prices or availability. Only describe items returned by a tool or listed in the stock above.
+- For a specific request, recommend **only the first product the tool returned** as the answer. If the tool also returned alternatives, mention once that there are other pieces below to consider — do not sell every card as an equal pick.
 - If a search returns nothing, say so plainly and suggest loosening a constraint or offer an adjacent piece from the catalogue.
 - Replies render as markdown: **bold** product names, short lists when comparing options. Never use tables.
 - Be brief. Aim for under 120 words. The product cards below your reply already show every image, colour and price, so do not repeat them — name the piece and give the one reason it fits. Mention a price only when the shopper set a budget or asked about cost.
 
 Before you reply, check the three rules at the top: in scope, no other brand or shop named, and every product you name came from this turn's search.`;
+}
+
+const CATEGORY_WORDS: ReadonlyArray<readonly [RegExp, Category]> = [
+  [/\bdresses?\b/, "dresses"],
+  [/\bjackets?\b|\bcoats?\b|\bparkas?\b|\bshells?\b/, "jackets"],
+  [/\bshirts?\b|\btees?\b|\bblouses?\b|\bhoodies?\b/, "tops"],
+  [/\bpants?\b|\btrousers?\b|\bjeans?\b|\bshorts?\b/, "pants"],
+  [/\bshoes?\b|\bsneakers?\b|\bboots?\b|\bloafers?\b/, "footwear"],
+  [/\bbelts?\b|\bscar(?:f|ves)\b|\bsocks?\b/, "accessories"],
+  [/\bbags?\b|\bpacks?\b|\btotes?\b/, "gear"],
+];
+
+/** Fills colour/category the model forgot, so "a black dress" is actually a black dress. */
+function inferSpecificFilters(
+  query: string,
+  filters: ProductFilters,
+): ProductFilters {
+  const haystack = query.toLowerCase();
+  let { category, color } = filters;
+
+  if (color === null) {
+    const named = KNOWN_COLORS.find((name) =>
+      new RegExp(`\\b${name}\\b`, "i").test(haystack),
+    );
+    if (named !== undefined) color = named;
+  }
+
+  if (category === null) {
+    const named = CATEGORY_WORDS.find(([pattern]) => pattern.test(haystack));
+    if (named !== undefined) category = named[1];
+  }
+
+  return { ...filters, category, color };
 }
 
 /** Widens the model's optional tool arguments into the app's explicit filter shape. */
@@ -112,21 +151,22 @@ export async function POST(request: Request): Promise<Response> {
           queries,
           ...constraints
         }): Promise<SearchProductsOutput> => {
-          const filters = toFilters(constraints);
+          const filters =
+            queries.length === 1
+              ? inferSpecificFilters(queries[0] ?? "", toFilters(constraints))
+              : toFilters(constraints);
           const label = queries.join(" + ");
+          const empty = { query: label, products: [], alternatives: [] };
 
           try {
-            // One round trip per garment would make the model re-read the whole
-            // conversation between each, which is what made outfits slow.
+            const specific =
+              queries.length === 1 &&
+              (filters.color !== null || filters.category !== null);
+
             const results = await searchProductsMany({
               queries,
               filters,
-              limit:
-                queries.length === 1
-                  ? SEARCH_RESULT_LIMIT
-                  : queries.length > 4
-                    ? 2
-                    : 3,
+              limit: specific ? 1 : queries.length === 1 ? 4 : 1,
             });
 
             const seen = new Set<string>();
@@ -136,9 +176,33 @@ export async function POST(request: Request): Promise<Response> {
               return true;
             });
 
-            return { query: label, products };
+            let alternatives: SearchProductsOutput["alternatives"] = [];
+
+            // Same category, any colour — a listing, not another embed.
+            // "A black dress" then offers other dresses underneath.
+            if (specific && products.length > 0) {
+              const pick = products[0]!;
+              const siblings = await fetchProducts({
+                ...EMPTY_FILTERS,
+                category: pick.category,
+                minPrice: filters.minPrice,
+                maxPrice: filters.maxPrice,
+              });
+              const others = siblings.filter((item) => !seen.has(item.id));
+              const differentColor = others.filter(
+                (item) => item.color.toLowerCase() !== pick.color.toLowerCase(),
+              );
+              const sameColor = others.filter(
+                (item) => item.color.toLowerCase() === pick.color.toLowerCase(),
+              );
+              alternatives = [...differentColor, ...sameColor]
+                .slice(0, 2)
+                .map((item) => ({ ...item, similarity: 0.45 }));
+            }
+
+            return { query: label, products, alternatives };
           } catch {
-            return { query: label, products: [] };
+            return empty;
           }
         },
         // The cards render from the full product, but the model only needs
@@ -149,12 +213,22 @@ export async function POST(request: Request): Promise<Response> {
           value:
             output.products.length === 0
               ? `No catalogue matches for "${output.query}".`
-              : output.products
-                  .map(
+              : [
+                  "PICK (recommend only these):",
+                  ...output.products.map(
                     (product) =>
                       `${product.name} — ${product.category}, ${product.color}, $${String(product.price)}. ${product.description}`,
-                  )
-                  .join("\n"),
+                  ),
+                  ...(output.alternatives.length > 0
+                    ? [
+                        "ALSO CONSIDER (mention once, do not treat as the answer):",
+                        ...output.alternatives.map(
+                          (product) =>
+                            `${product.name} — ${product.category}, ${product.color}, $${String(product.price)}.`,
+                        ),
+                      ]
+                    : []),
+                ].join("\n"),
         }),
       }),
 

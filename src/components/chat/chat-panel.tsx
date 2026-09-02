@@ -163,14 +163,22 @@ export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
                     );
                   }
 
+                  const alternatives = part.output.alternatives ?? [];
+                  const pickCount = part.output.products.length;
+                  const label =
+                    pickCount === 1 && alternatives.length > 0
+                      ? `Best match for “${part.output.query}”`
+                      : `${pickCount === 1 ? "1 match" : `${String(pickCount)} matches`} for “${part.output.query}”`;
+
                   return (
                     <div key={key} className="flex flex-col gap-2">
                       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Search className="size-3" />
-                        {`${part.output.products.length === 1 ? "1 match" : `${String(part.output.products.length)} matches`} for “${part.output.query}”`}
+                        {label}
                       </p>
                       <ProductCarousel
                         products={part.output.products}
+                        alternatives={alternatives}
                         onSelect={onNavigate}
                       />
                     </div>

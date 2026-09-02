@@ -27,12 +27,14 @@ export const searchProductsInputSchema = z.object({
   category: categorySchema
     .optional()
     .describe(
-      "Only set this if every query shares one category the shopper named. Leave it off when the queries span an outfit.",
+      "Set this when the shopper named a category ('dress', 'jacket', 'sneakers'). Required for a specific request so the pick is in that category. Leave it off when the queries span an outfit.",
     ),
   color: z
     .string()
     .optional()
-    .describe("Only set this if the shopper named a colour."),
+    .describe(
+      "Set this when the shopper named a colour. A request for 'a black dress' must pass color=black so the pick is actually black.",
+    ),
   minPrice: z
     .number()
     .nonnegative()
@@ -69,7 +71,10 @@ export type UpdateFiltersInput = z.infer<typeof updateFiltersInputSchema>;
 
 export type SearchProductsOutput = {
   query: string;
+  /** Closest answer to what they asked — one piece, or one per garment in an outfit. */
   products: ScoredProduct[];
+  /** Nearby options in the same category. Empty on outfit searches. */
+  alternatives: ScoredProduct[];
 };
 
 export type UpdateFiltersOutput = {
