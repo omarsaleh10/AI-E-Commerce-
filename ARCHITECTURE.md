@@ -1,29 +1,36 @@
-# Trailmark Outfitters — Full Project Description
+# Omar Saleh — AI E-Commerce Demo
 
 A complete architectural handoff for this codebase. Written to be read start to
 finish by someone (or something) with no prior context.
+
+Public copy calls this **Omar Saleh**, a clothing shop you can talk to.
+Nothing is for sale. Product names in the seed catalogue still use the older
+Trailmark-era SKU wording; chrome, metadata, and the assistant do not.
 
 ---
 
 ## 1. What this project is
 
-A single-brand e-commerce storefront for a fictional outdoor gear company,
-"Trailmark Outfitters", whose distinguishing feature is a **conversational
+A Next.js clothing storefront whose distinguishing feature is a **conversational
 shopping assistant that searches the catalogue by meaning rather than
 keywords**, and that can **rewrite the storefront's filter state through LLM
-tool calls**.
+tool calls**. Omar Saleh built it as a portfolio demo
+([GitHub](https://github.com/omarsaleh10/AI-E-Commerce-)). Checkout is a
+styled link to that repo. The assistant answers “who made this” as the only
+off-topic exception.
 
 The seed catalogue is **45 products across 7 categories** (including dresses),
 bundled as a TypeScript literal so the storefront works with nothing but a Groq
-key. Once Supabase is configured, `/admin` can add, edit, and delete rows in
-Postgres; those writes re-embed on save when an embedder is available. It is
-still a demo/portfolio application — there is no checkout, no payment, and no
-inventory. Shopper sign-in is optional (GitHub or an email magic link via
-Supabase Auth) and syncs the cart, wishlist, and recent searches; guests can
-still browse, add to cart, and save pieces. `/admin` stays a shared password,
-not a shopper OAuth account. The live site is meant to run on **Vercel** (Hobby
-is enough); local Transformers.js cannot load there, so production search uses
-Hugging Face or a keyword fallback.
+key. Each seed row also has **intent tags** (office, rain, wool, …) that are
+stored on the Postgres row, baked into the embedding text, and used by
+in-process rerank. Once Supabase is configured, `/admin` can add, edit, and
+delete rows; those writes re-embed on save when an embedder is available and
+**keep existing tags** on edit. Shopper sign-in is optional (GitHub or an
+email magic link via Supabase Auth) and syncs the cart, wishlist, and recent
+searches; guests can still browse, add to cart, and save pieces. `/admin`
+stays a shared password, not a shopper OAuth account. The live site is meant
+to run on **Vercel** (Hobby is enough); local Transformers.js cannot load
+there, so production search uses Hugging Face or a keyword fallback.
 
 Three ideas define the architecture:
 
@@ -39,10 +46,12 @@ Three ideas define the architecture:
    app never crashes on absent configuration; it renders setup instructions
    instead.
 3. **Catalogue search is one primitive reused four ways** — the navbar dialog,
-   the shop page when `?q=` is set, and assistant tool calls all hit
-   `searchProducts` (vector when an embedder is available, otherwise lexical).
-   "You might also like" is a fifth path that **does not embed at request time**:
-   it compares stored `products.embedding` rows in Postgres.
+   the shop page when `?q=` is set, the landing hero, and assistant tool calls
+   all hit `searchProducts`. That primitive is now **hybrid** (Postgres RRF of
+   MiniLM + `tsvector`) plus a cheap **in-process rerank** of a short candidate
+   list. When no embedder is available it falls back to lexical ranking, still
+   reranked. "You might also like" is a fifth path that **does not embed at
+   request time**: it compares stored `products.embedding` rows in Postgres.
 
 ---
 
@@ -69,7 +78,7 @@ Three ideas define the architecture:
 | URL state          | `nuqs ^2.10.0`                                                         |
 | Validation         | `zod ^4.4.3` at every runtime boundary                                 |
 | Image processing   | `sharp ^0.35.3` (dev only, one-off asset conversion)                   |
-| Script runner      | `tsx ^4.23.12` for the seed script                                     |
+| Script runner      | `tsx ^4.23.12` for seed and `eval:assistant`                           |
 | Lint               | ESLint `9` + `eslint-config-next`                                      |
 | Fonts              | `next/font/google` — Geist (body), Geist Mono, Fraunces (display serif) |
 
@@ -90,6 +99,7 @@ npm start                    # serve the production build
 npm run typecheck            # tsc --noEmit
 npm run lint                 # eslint
 npm run seed                 # embed + upsert the catalogue into Supabase
+npm run eval:assistant       # retrieval + chatbot benchmark (needs npm run dev)
 npm run images               # convert new public/ PNG art to WebP
 ```
 
@@ -149,7 +159,7 @@ src/
     icon.svg                      # Favicon: three trail-blaze diamonds on sand
     apple-icon.png                # 180×180 home-screen icon
     layout.tsx                    # Root layout: fonts, providers (cart + wishlist + search memory), header/footer, TrailLoader, AssistantBubble, AssistantSheet, Toaster, Vercel Analytics
-    page.tsx                      # Landing page (static, revalidate = 3600)
+    page.tsx                      # Landing page (static, revalidate = 3600): HomeHero + rails
     loading.tsx                   # Route fallback: trail-blaze wait
     globals.css                   # Tailwind v4 @theme tokens, light + dark palettes, trail-loader motion
     not-found.tsx                 # 404
@@ -175,12 +185,13 @@ src/
       loading.tsx                 # Trail-blaze wait
       actions.ts                  # Server actions: sign in/out + product create/update/delete
     api/chat/route.ts             # POST handler: streamText + the two AI tools, maxDuration 60
-    api/search/route.ts           # GET handler: cached live suggestions for the navbar search
+    api/search/route.ts           # GET: cached live suggestions; ?fresh=1 skips cache
 
   components/
-    site-header.tsx               # Server. Sticky navbar, announcement bar, SiteSearch
+    site-header.tsx               # Server. Sticky navbar, portfolio announcement bar, SiteSearch
     site-search.tsx               # Client. Command-palette search dialog (Cmd/Ctrl+K) -> /shop?q=
-    site-footer.tsx               # Server
+    site-footer.tsx               # Server. GitHub, source, CV coming soon
+    home-hero.tsx                 # Client. Canvas fabric field, ask bar, chips, live catalogue pick
     mobile-nav.tsx                # Client. Hamburger -> left Sheet
     theme-provider.tsx            # Client. next-themes wrapper
     theme-toggle.tsx              # Client. Sun/moon button
@@ -208,13 +219,13 @@ src/
       product-table.tsx           # Client. Row list with edit link and two-step delete
 
     chat/
-      assistant-context.tsx       # Client. Open/close state, so any page can raise the panel
+      assistant-context.tsx       # Client. Open/close + ask() / takePendingPrompt() (Strict Mode safe)
       assistant-sheet.tsx         # Client. The slide-over shell (mounted once in layout)
       assistant-trigger.tsx       # Client. AssistantIconTrigger (navbar) + AssistantButton (CTA)
       assistant-bubble.tsx        # Client. Floating bottom-right launcher, mounted in layout
       assistant-markdown.tsx      # Client. Streamdown renderer for assistant text
-      chat-panel.tsx              # Client. useChat, message rendering, tool-call interception
-      product-carousel.tsx        # Client. Generative UI for search_products results
+      chat-panel.tsx              # Client. useChat; “Best match” vs “N matches”; tool-call interception
+      product-carousel.tsx        # Client. Featured pick + “Also consider” row, or equal cards
 
     product/
       related-products.tsx        # Server async + skeleton. Stored-vector neighbours (no embedder)
@@ -241,11 +252,15 @@ src/
 
   lib/
     types.ts                      # SOURCE OF TRUTH: zod schemas for Product, filters, sort
-    catalogue.ts                  # The 45 seed products + toEmbeddingText()
+    site.ts                       # SITE_NAME, SITE_TITLE, SITE_DESCRIPTION, GITHUB_URL
+    catalogue.ts                  # 45 seed products + PRODUCT_TAGS + toEmbeddingText()
     embeddings.ts                 # embed() / embedAll() / tryEmbedAll(); HF on Vercel, Transformers locally
+    intent.ts                     # Colour / category / budget inference; isBrowseQuery(); negated colours
+    rerank.ts                     # In-process rerank of 12–24 candidates (colour, budget, tags)
+    hero.ts                       # Hero chip queries + fallback Nightshift Wool Blazer preview
     lexical-search.ts             # Keyword ranking when a query vector cannot be produced
     site-url.ts                   # Canonical origin for metadata, sitemap, robots
-    supabase.ts                   # server-only. Catalogue reads + match_products / match_related_products
+    supabase.ts                   # server-only. PRODUCT_COLUMNS includes tags; match_products + match_related_products
     supabase/
       public-env.ts               # NEXT_PUBLIC_ URL + key; null when Auth cannot run
       browser.ts                  # createBrowserClient for Auth + cart_items
@@ -269,19 +284,20 @@ src/
     utils.ts                      # cn() (clsx + tailwind-merge)
 
 scripts/
-  seed.ts                         # Embeds the catalogue and upserts to Supabase
+  seed.ts                         # Embeds the catalogue (including tag text) and upserts to Supabase
+  eval-assistant.ts               # Hits /api/search and /api/chat; prints a pass/fail table
   optimize-images.mjs             # PNG -> WebP via sharp (one-off asset pipeline)
 
 supabase/
   01_schema.sql                   # pgvector extension, products table, indexes, RLS
-  02_match_products.sql           # The similarity-search RPC
+  02_match_products.sql           # The original cosine-only similarity RPC
   03_add_dresses.sql              # Widens the category check on existing projects
   04_shopper_auth.sql             # profiles + cart_items, RLS, grants, Auth trigger
   05_shopper_extras.sql           # cart size, wishlist_items, saved_searches
   06_match_related_products.sql   # Neighbours from a product's stored embedding
+  07_hybrid_search.sql            # tags, tsvector, RRF hybrid match_products
 
 public/
-  hero-ridgeline.webp             # Landing hero
   products/*.webp                 # studio product photos (seed catalogue)
 ```
 
@@ -306,12 +322,29 @@ create table public.products (
 );
 ```
 
+`07_hybrid_search.sql` then adds:
+
+```sql
+tags          text[] not null default '{}',
+search_vector tsvector generated always as (
+  public.products_search_document(name, description, category, color, tags)
+) stored
+```
+
+`products_search_document` is an **IMMUTABLE** SQL wrapper. Postgres rejects
+`to_tsvector('english', text)` and `array_to_string` inside a generated
+column (both STABLE). The wrapper pins `'english'::regconfig` and concatenates
+`tags::text`. `EXECUTE` on that helper is revoked from `PUBLIC`; the generated
+column runs as the table owner.
+
 Indexes:
 
 - `products_embedding_idx` — **HNSW** with `vector_cosine_ops`. HNSW was chosen
   over IVFFlat because it needs no `lists` training step.
 - `products_category_idx`, `products_price_idx` — plain B-trees for the
   attribute filters.
+- `products_search_vector_idx` — **GIN** on `search_vector` (full-text).
+- `products_tags_idx` — **GIN** on `tags` (array containment).
 
 RLS is **enabled** with a single policy: `select` granted to `anon` and
 `authenticated`. No insert/update/delete policy exists at all — writes happen
@@ -359,15 +392,20 @@ public.match_related_products(
   source_id uuid,
   match_count int default 4,
   similarity_threshold float default 0.15
-) returns table (…same columns as match_products…)
+) returns table (id, name, description, price, category, color, image_url, similarity)
 ```
 
 Joins `products` to itself on the **stored** embedding. No query-time model.
-Granted to `anon` and `authenticated`. The PDP Suspense rail calls this RPC
-and falls back to same-category siblings if the function is missing or the
-source row has a null vector.
+It does **not** return `tags`; Zod’s `tags` default `[]` keeps the client
+schema happy. Granted to `anon` and `authenticated`. The PDP Suspense rail
+calls this RPC and falls back to same-category siblings if the function is
+missing or the source row has a null vector.
 
-### The similarity RPC (`supabase/02_match_products.sql`)
+### The similarity RPC (`supabase/07_hybrid_search.sql`)
+
+`02_match_products.sql` is the original cosine-only signature. Existing
+projects then run `07_hybrid_search.sql`, which drops that 7-argument function
+and recreates an 8-argument one. Fresh installs still run `02` then `07`.
 
 ```sql
 public.match_products(
@@ -377,23 +415,39 @@ public.match_products(
   filter_category      text    default null,
   filter_color         text    default null,
   min_price            numeric default null,
-  max_price            numeric default null
-) returns table (id, name, description, price, category, color, image_url, similarity)
+  max_price            numeric default null,
+  query_text           text    default ''
+) returns table (id, name, description, price, category, color, image_url, tags, similarity)
 ```
 
-Two deliberate design points, both load-bearing:
+Reciprocal Rank Fusion (same idea as
+[Supabase hybrid search](https://supabase.com/docs/guides/ai/hybrid-search)):
 
-1. **Attribute filters are applied inside the function**, in the same `WHERE`
-   clause as the vector predicate. Filtering *after* a `LIMIT` would return the
-   best N rows overall and then shrink that to possibly zero; filtering inside
-   returns the best N rows *that satisfy the constraints*.
-2. **`ORDER BY p.embedding <=> query_embedding`** uses the raw distance
-   operator, not the derived `similarity` alias. Only the raw operator can be
-   served by the HNSW index.
+1. Filter by category / colour / price **inside** the function.
+2. `full_text` — `websearch_to_tsquery` + `ts_rank_cd`, only when
+   `query_text` is at least 2 characters.
+3. `semantic` — HNSW `<=>` neighbours above similarity 0.15.
+4. `FULL OUTER JOIN` the two rank lists. Score =
+   `1.1 / (50 + fts_rank) + 1.0 / (50 + semantic_rank)`.
+5. Return cosine as `similarity` for the app (`1 - (embedding <=> query)`).
 
-Similarity is computed as `1 - (embedding <=> query_embedding)`. This maps
-linearly onto a 0–1 score **only because the embedder L2-normalises its
-vectors** — see §8.
+Keyword rank is weighted slightly higher (1.1) so an exact name or colour
+token can beat a nearby MiniLM neighbour. `match_count` is the *candidate*
+window from the app (12–24), not the shopper-facing limit.
+
+Two older design points still hold:
+
+1. **Attribute filters stay inside the function.** Filtering *after* a `LIMIT`
+   would return the best N rows overall and then shrink that to possibly zero.
+2. **Semantic rank uses the raw `<=>` operator**, so HNSW can serve it.
+
+`src/lib/supabase.ts` passes `query_text` on every RPC. If the old 7-arg
+signature is still installed, the error asks you to run `07_hybrid_search.sql`.
+
+Similarity returned to the app is still `1 - (embedding <=> query_embedding)`
+before rerank. That maps linearly onto a 0–1 score **only because the embedder
+L2-normalises its vectors** — see §8. Rerank then mutates `similarity` to a
+clamped composite score; do not treat that field as pure cosine after search.
 
 ### TypeScript mirror (`src/lib/types.ts`)
 
@@ -403,7 +457,9 @@ mapping layer.
 
 - `CATEGORIES` — the 7-value tuple (including `dresses`), reused for the enum, the SQL check
   constraint, and the LLM system prompt.
-- `productSchema` → `Product`
+- `productSchema` → `Product`. `tags` is `string[]` max 24, **default `[]`**,
+  so cart/wishlist JSON and `match_related_products` rows that omit tags still
+  parse.
 - `scoredProductSchema` = `productSchema.extend({ similarity })` → `ScoredProduct`
 - `productFiltersSchema` → `ProductFilters`, with `EMPTY_FILTERS` as the neutral
   value. Fields: `category`, `color`, `minPrice`, `maxPrice`, `ids`.
@@ -426,18 +482,33 @@ fallback:
 ```
 fetchProducts(filters)         -> isSupabaseConfigured() ? selectProducts() : filterProducts(CATALOGUE)
 searchProducts({query,...})    -> searchProductsMany([query])[0]
-searchProductsMany({queries})  -> one batched embed, then match_products per vector
-                                  (or rankByLexicalMatch when no embedder)
+searchProductsMany({queries})  -> per query: inferSpecificFilters -> embed once (batched)
+                                  -> match_products(embedding, query_text, inferred filters,
+                                     limit = candidateLimit)
+                                  -> rerankProducts to the caller’s limit
+                                  (or lexical + rerank when no embedder)
 findProductBySlug(slug)        -> fetchProducts() then findBySlug()
 relatedProducts(product, 4)    -> match_related_products(id) when Supabase is up;
                                   otherwise local cosine / same-category fallback
 ```
 
+`candidateLimit(n)` is `clamp(n * 4, 12, 24)`. Hybrid search returns that
+wider window so rerank can promote a cheaper red jacket that was not cosine
+#1.
+
+`inferSpecificFilters` (`src/lib/intent.ts`) fills null colour / category /
+`maxPrice` from the query text. Colour mentions preceded by `not` / `no` /
+`except` / `without` are skipped. `bag` / `tote` are **not** mapped to
+`gear`: the work tote is `accessories`, trail packs are `gear`, so forcing
+one category hid the tote. Packs / backpacks / weekenders still map to
+`gear`.
+
 `searchProductsMany` exists because Hugging Face **serialises concurrent
 requests**. Three parallel `tryEmbed` calls take ~15s each; the same three
 strings in one `embedAll` take ~2s. The assistant's outfit search therefore
 embeds every garment query in a single HTTP call, then fans out the
-`match_products` RPCs.
+`match_products` RPCs. There is still **no second embed** for “Also
+consider” and **no extra Groq hop** for rerank.
 
 When `canAttemptQueryEmbed()` is false (Vercel without `HF_TOKEN`), or the
 hosted embedder fails, both search paths fall back to
@@ -492,11 +563,14 @@ Four things are worth knowing:
   rendered its form, so `requireAdmin()` runs inside the action rather than
   relying on the page-level gate.
 - **Saves re-embed when they can.** `insertProduct` / `updateProduct` call
-  `tryEmbed`. Locally that writes the `vector(384)` in the same statement as
-  the row. On Vercel without `HF_TOKEN` the vector is omitted so the save
-  still succeeds; the product stays in the grid and in related-by-category
-  fallbacks, but is invisible to `match_products` until it is re-saved with
-  an embedder.
+  `tryEmbed` with `toEmbeddingText` including tags. New admin rows start with
+  `tags: []`. Edits **read the existing tags** and write them back, so a
+  catalogue save does not wipe seed tags. Locally the `vector(384)` is written
+  in the same statement as the row. On Vercel without `HF_TOKEN` the vector is
+  omitted so the save still succeeds; the product stays in the grid and in
+  related-by-category fallbacks, but is invisible to `match_products` until it
+  is re-saved with an embedder. After adding `07_hybrid_search.sql`, run
+  `npm run seed` so stored vectors include the tag sentence.
 - **Slug conflicts are caught in the action.** Slugs are derived from names and
   not a stored column (see §10), so there is no unique index to lean on; the
   action scans for a name that slugifies the same and reports it as a field
@@ -561,26 +635,47 @@ spin forever after the first deploy.
   Next.js, so `scripts/seed.ts` can reuse it under plain Node via `tsx`.
 
 Navbar `GET /api/search` wraps `searchProducts` in `unstable_cache`
-(`revalidate: 120`). The dialog aborts after 12s and shows an error instead
-of spinning.
+(`revalidate: 120`). Pass `fresh=1` to skip that cache (the eval suite does).
+The dialog aborts after 12s and shows an error instead of spinning.
 
-**What gets embedded** is not the description alone. `toEmbeddingText()` in
-`catalogue.ts` concatenates name + category + colour + description, so
-attribute-flavoured queries ("something warm in red") still match well:
+**What gets embedded** is name + category + colour + **tags** + description.
+`toEmbeddingText()` in `catalogue.ts`:
 
 ```
-"Alpine Shell Jacket Category: jackets. Colour: red. A three-layer waterproof hardshell…"
+"Alpine Shell Jacket Category: jackets. Colour: red. Tags: rain, waterproof, trail, cold. A three-layer waterproof hardshell…"
 ```
 
-Similarity threshold is **0.15** in both paths (the SQL function's default
-parameter and `SIMILARITY_THRESHOLD` in `products.ts`).
+Re-seed after changing tags or `toEmbeddingText`. Mixing another model without
+re-seeding silently corrupts every score.
 
-**Four search consumers, one function.** `searchProducts` (and
+### Hybrid retrieve, then rerank
+
+Search never asks Groq to rank SKUs and never loads a local reranker ONNX
+model. After RRF (or local cosine / lexical), `rerankProducts` scores 12–24
+rows in process:
+
+- named colour +0.18 / mismatch −0.22
+- `not red` (and the same for other known colours) −0.30 on that colour
+- named category +0.14 / mismatch −0.20
+- budget ceiling +0.06 / over −0.28
+- token coverage × 0.16
+- overlapping intent tags +0.08 each (office, rain, evening, leather, bag, …)
+- bag/tote queries that are not trail/pack queries: penalise names with
+  “pack”, boost “tote”
+
+Do not call rerank on the full 45-row catalogue; `candidateLimit` exists so
+the list stays tiny.
+
+Similarity threshold is **0.15** in both SQL and `products.ts` **before**
+rerank.
+
+**Five search consumers, one function.** `searchProducts` (and
 `searchProductsMany` for the assistant) is the only query-time search entry
 point. The navbar dialog and `/api/search` ask it for 6 live suggestions; the
-shop page asks it for 20 when `?q=` is set; the assistant asks it for 6 (or
-2–3 per garment when styling). "You might also like" does **not** go through
-`searchProducts` anymore — see `match_related_products` in §6.
+shop page asks it for 20 when `?q=` is set; the landing hero asks `/api/search`
+as the shopper types; the assistant asks it for 1 featured pick (specific),
+4 (browse), or 1 per garment (outfit). "You might also like" does **not** go
+through `searchProducts` — see `match_related_products` in §6.
 
 **Native-module constraint:** Transformers.js still loads `onnxruntime-node`
 locally and for `npm run seed`. `serverExternalPackages` keeps the `.node`
@@ -599,8 +694,9 @@ pipeline. Routes stay on the **Node runtime** (not Edge).
   malformed bodies get a 400.
 - System prompt is built per request: live `CATEGORIES`, a cached name-only
   stock list from `getCatalogueContext()` (`unstable_cache`, 300s), and the
-  store policies. The stock list is only so the model can *reason*; it must
-  still call `search_products` so the shopper gets clickable cards.
+  store policies. The voice is this store as a **portfolio demo by Omar
+  Saleh**, not a real shop. The stock list is only so the model can *reason*;
+  it must still call `search_products` so the shopper gets clickable cards.
 - `streamText({ …, messages: convertToModelMessages(messages, { tools }), stopWhen: isStepCount(4), tools })`
 - Responds with `result.toUIMessageStreamResponse()`.
 
@@ -616,9 +712,19 @@ string — buried mid-prompt they were ignored):
 1. Stay in scope. Decline general knowledge, news, coding, medicine, law,
    money. One friendly sentence, then steer back to shopping.
 2. Never name another brand or shop, even to say we do not carry it, even if
-   the shopper said the name first.
+   the shopper said the name first. Say “we only carry our own pieces”.
 3. Show, do not offer. If a garment is mentioned, search in this turn. Never
    end on "let me know if you'd like to see it."
+4. Who built this. “Who made this” / “who is Omar” / “is this real” is the
+   only off-topic exception: Omar Saleh, portfolio demo, GitHub
+   `https://github.com/omarsaleh10/AI-E-Commerce-`, then offer to keep
+   shopping.
+
+Occasion-only questions (wedding, dinner) should search immediately rather
+than ask dress vs jacket. Analog / “like another label” questions should
+search the closest category without writing that name. Do not raise
+`stopWhen` to buy more reasoning steps; `gpt-oss-120b` already spends tokens
+on a reasoning channel.
 
 The model is also told to read occasion, season, weather, budget, and the
 shopper's own words about who they are dressing; to build a full look in one
@@ -634,27 +740,56 @@ and image.
 
 `MAX_SEARCH_QUERIES` is **7** (one per category). Cap it at 4 and a browse
 question like "what do you have for men" is rejected by Groq
-(`invalid_request_error`) before `execute` runs. The prompt asks for one or
-two *broad* queries on browse, and one query per garment on outfits.
+(`invalid_request_error`) before `execute` runs. The prompt asks for
+**exactly one query plus `color` / `category`** on a specific item ("a
+black dress"), one or two *broad* queries on browse, and one query per
+garment on outfits.
 
-A specific ask (one query plus a colour or category — inferred from the
-query text if the model omits them) returns **one pick** in `products` and
-up to two nearby pieces in `alternatives`. Browse questions (one query, no
-colour/category) return up to four equal picks and no alternatives. Outfit
-searches (2+ queries) return the first hit per garment. Duplicates are
-dropped. `toModelOutput` labels the pick versus “also consider” so the
-model recommends only the first card. The carousel features a single pick
-and an “Also consider” row when alternatives exist. Passing the same
-`tools` object into `convertToModelMessages` keeps that trim on replayed
-history.
+`execute` then splits three ways:
+
+| Shopper intent | How it is detected | `products` | `alternatives` |
+| -------------- | ------------------ | ---------- | -------------- |
+| Specific item | One query **and** a colour or category, and **not** `isBrowseQuery()` | 1 pick | Up to 2 siblings in the same category |
+| Browse | One query, no colour/category, **or** phrasing like “what jackets do you have” | Up to 4 equal picks | Empty |
+| Outfit | 2+ queries | First hit per garment | Empty |
+
+**Inference lives in `src/lib/intent.ts`, not only in the model.** The chat
+route and `searchProductsMany` both call `inferSpecificFilters()`. If the
+model forgets `color=black` on "a black dress", the query text is scanned
+against `KNOWN_COLORS` and `CATEGORY_WORDS` (`dress` → `dresses`, `sneakers`
+→ `footwear`, `blazer` → `jackets`) and those filters plus a budget ceiling
+(“under $100”) are filled in. Browse phrasing (`what` / `which` / `options`)
+must not collapse to a single featured pick even when a category word is
+present.
+
+**Do not map `bag` to `gear`.** The Crossbody Leather Tote is
+`accessories`. Mapping every “bag” to `gear` left only packs in the SQL
+filter.
+
+**Alternatives are a category listing, not a second embed.** After the
+pick is found, `fetchProducts({ category: pick.category, min/max price })`
+loads siblings, drops the pick, prefers a different colour, and takes
+two. No extra Hugging Face call. Duplicates across queries are dropped
+before that.
+
+`toModelOutput` labels the two lists `PICK (recommend only these)` and
+`ALSO CONSIDER (mention once, do not treat as the answer)`, and appends
+tags when present, so the spoken reply sells the first card. Passing the
+same `tools` object into `convertToModelMessages` keeps that trim on
+replayed history.
 
 Schemas live in `src/lib/ai/schemas.ts` with `.describe()` on every field —
 those descriptions are the model's actual documentation, so editing them changes
 model behaviour. `update_filters` is documented as **replacing the entire filter
 set**, so the model must restate every constraint that should remain active.
 
-`toFilters()` in the route widens the model's optional arguments into the app's
-explicit `null`-based `ProductFilters` shape.
+`toFilters()` widens the model's optional arguments into the app's
+explicit `null`-based `ProductFilters` shape. `inferSpecificFilters()`
+then fills colour / category / budget the model omitted.
+
+The landing hero and chips call `ask(text)` on `AssistantProvider`.
+`takePendingPrompt()` reads a ref so React Strict Mode does not send the
+same prompt twice.
 
 ### Type-safe generative UI
 
@@ -678,12 +813,15 @@ so client components can share it.
   would reset the in-flight request.
 - Renders per message part: `text` (user bubbles right, assistant markdown left
   via `<AssistantMarkdown>` / Streamdown, with `isAnimating` only on the last
-  message while `status` is `submitted` or `streaming`),
-  `tool-search_products` (trail-blaze wait → `<ProductCarousel>` → error states),
-  and `tool-update_filters` (filter chips + match count). While `status` is
-  `submitted`, a local `<TrailBlazes>` row says “Thinking…” — the chat form
-  `preventDefault`s, so it does **not** raise the global top bar. Streaming
-  already has its own busy UI.
+  message while `status` is `submitted` or `streaming`);
+  `tool-search_products` (trail-blaze wait → `<ProductCarousel>` → error
+  states — a single pick with alternatives is labelled “Best match for …”
+  and shown as a featured tile plus an “Also consider” row; otherwise
+  “N matches” and equal cards; missing `alternatives` on old messages is
+  `[]`); and `tool-update_filters` (filter chips + match count). While
+  `status` is `submitted`, a local `<TrailBlazes>` row says “Thinking…” —
+  the chat form `preventDefault`s, so it does **not** raise the global top
+  bar. Streaming already has its own busy UI.
 - **Tool-call side effects are applied exactly once.** Tool parts replay on
   every render, so applied `toolCallId`s are tracked in a `useRef<Set<string>>`.
 - On an `update_filters` result it calls
@@ -691,13 +829,12 @@ so client components can share it.
   navigates to `/shop` unconditionally, because the assistant can be opened from
   any page and filters are only meaningful against the grid.
 
-The panel is opened from three places, all of which read `setOpen` from
-`AssistantProvider` in the root layout: the sparkle icon in the navbar
-(`AssistantIconTrigger`), the landing-page CTA (`AssistantButton`), and the
-floating bottom-right bubble (`AssistantBubble`). The bubble is `position:
-fixed`, respects `env(safe-area-inset-bottom)`, collapses to an icon on small
-screens, and hides (`aria-hidden`, `tabIndex=-1`) while the sheet is open so
-two launchers never compete.
+The panel is opened from the sparkle icon, the landing CTA, the floating
+bubble, **and** the hero ask bar / chips. All of them go through
+`AssistantProvider.ask()`. The bubble is `position: fixed`, respects
+`env(safe-area-inset-bottom)`, collapses to an icon on small screens, and
+hides (`aria-hidden`, `tabIndex=-1`) while the sheet is open so two
+launchers never compete.
 
 ---
 
@@ -705,7 +842,7 @@ two launchers never compete.
 
 | Route                | Rendering                     | Why                                            |
 | -------------------- | ----------------------------- | ---------------------------------------------- |
-| `/`                  | **Static**, `revalidate = 3600` | Prerendered; hourly ISR window picks up catalogue edits without a redeploy |
+| `/`                  | **Static**, `revalidate = 3600` | Prerendered; hourly ISR window picks up catalogue edits without a redeploy. Hero default pick is SSR (`fallbackHeroPreview`, Nightshift Wool Blazer). |
 | `/shop`              | **Dynamic**                   | Reads `searchParams` for filters, sort, and `q` |
 | `/products/[slug]`   | **Dynamic**                   | Per-slug data plus a streamed Suspense boundary |
 | `/admin`             | **Dynamic**, `maxDuration = 60`, noindex | Reads a session cookie; saves try to embed      |
@@ -718,9 +855,21 @@ two launchers never compete.
 | `/robots.txt`, `/sitemap.xml` | Static               | Sitemap from the bundled catalogue; robots disallow `/api/`, `/admin`, `/account`, `/auth/` |
 
 Each of `/`, `/shop`, `/products/[slug]`, `/admin`, `/login`, and `/account`
-also has a `loading.tsx`. Those files render `<TrailBlazes>` (and the shop/PDP
-keep their skeletons). They cover the RSC gap; the global top bar in
-`<TrailLoader>` covers the click-to-commit gap. See §13.
+also has a `loading.tsx` where one exists. Those files render
+`<TrailBlazes>` (and the shop/PDP keep their skeletons). They cover the RSC
+gap; the global top bar in `<TrailLoader>` covers the click-to-commit gap.
+See §13.
+
+### Landing hero (`src/components/home-hero.tsx`)
+
+Split layout: left copy + ask bar + chips; right a **live catalogue pick**,
+not a full-bleed SKU photo. A canvas “fabric field” (sand/forest, pointer
+reactive, `prefers-reduced-motion` safe) sits behind. Typing hits
+`GET /api/search` (debounced). Chips update the pick **and** call
+`ask(query)` so the assistant opens with the same prompt. “Also consider”
+thumbs promote into the featured slot. The featured card links to the PDP.
+
+Default chips (`src/lib/hero.ts`): navy blazer, black dress, city sneakers.
 
 `<TrailLoader>` is a Client Component in the root layout, so it is part of
 every route's First Load JS. Re-run `next build` for current sizes rather than
@@ -971,19 +1120,21 @@ external state library.
 - Actions: `hydrate`, `add`, `setQuantity`, `remove`, `clear`. Quantities are
   clamped to 1–99; setting a quantity below 1 removes the line.
 - Derived values (`count`, `subtotal`, `synced`) are computed in a `useMemo`.
-- **Guest persistence:** `localStorage` under `trailmark.cart.v1`. The reducer
-  starts from an empty array so server and client markup agree, then adopts
-  storage in an effect after mount. Stored JSON is validated with zod on read,
-  and cleared if it fails to parse — a schema change can never wedge a user's
-  cart.
+- **Guest persistence:** `localStorage` under `trailmark.cart.v2` (legacy
+  `trailmark.cart.v1` is still read and migrated). Cookie and event names also
+  keep the `trailmark` prefix (`trailmark_admin`, `trailmark:busy`). Those are
+  storage keys, not public brand. The reducer starts from an empty array so
+  server and client markup agree, then adopts storage in an effect after mount.
+  Stored JSON is validated with zod on read, and cleared if it fails to parse —
+  a schema change can never wedge a user's cart.
 - **Signed in:** hydrate from `cart_items` joined to `products` (drop lines whose
   product is gone). Mutations write through the browser client. On
   `INITIAL_SESSION` / `SIGNED_IN`, guest lines merge into Postgres (sum
   quantities, cap 99), then the guest key is cleared. Ignore `TOKEN_REFRESHED` /
   `USER_UPDATED` so a token refresh does not refetch and wipe an optimistic cart.
-- The drawer shows a free-shipping progress line against a **$150** threshold,
-  and “Saved to your account” when `synced`.
-- **Checkout is intentionally a toast, not a flow.**
+- **Checkout is a styled `<a href={GITHUB_URL}>`**, not a `Button render={<a>}`.
+  Payment does not run. The drawer still shows a free-shipping progress line
+  against a **$150** threshold, and “Saved to your account” when `synced`.
 - **Size:** the PDP `SizePicker` (XS–XL) is a demo; every piece still ships as
   shown. The chosen size is stored on the cart line. Signed-in uniqueness is
   `(user_id, product_id, size)`.
@@ -1044,7 +1195,8 @@ project regresses.
 
 Do not treat these as bugs:
 
-- No checkout, payment, shipping, tax, or inventory.
+- No checkout, payment, shipping, tax, or inventory. The cart checkout control
+  is a GitHub link.
 - Shopper accounts exist (GitHub or magic link) with a synced cart, wishlist,
   and recent searches. There are still no orders. `/admin` is a single shared
   password, not a user table — no roles, no audit trail, and shopper GitHub
@@ -1054,9 +1206,10 @@ Do not treat these as bugs:
 - No reviews, ratings, or stock levels.
 - No pagination. The seed is 45 products; `/admin` can grow the catalogue, and
   the shop currently renders the whole result set on one page.
-- No tests of any kind, and no CI.
-- Footer "Help" and "About" columns are plain text, not links — there are no
-  pages behind them.
+- No automated CI. `npm run eval:assistant` is a live Groq + retrieval
+  benchmark against `localhost:3000`, not a unit-test suite.
+- Footer columns are Shop, Omar (GitHub), and This demo (source on GitHub).
+  “CV, coming soon” is plain text.
 - The global trail is a top bar, not a blocking overlay. Add-to-cart does not
   drive it; chat streaming has its own local wait.
 - `metadataBase`, sitemap, and robots use `getSiteUrl()`
@@ -1066,6 +1219,7 @@ Do not treat these as bugs:
   not appear in it. Changing that would make `next build` depend on the database.
 - Four installed shadcn primitives are currently unused: `card`,
   `dropdown-menu`, `slider`, `tabs`.
+- No local ONNX reranker, no extra Groq ranking hop, and `stopWhen` stays at 4.
 
 ---
 
@@ -1144,6 +1298,28 @@ Every one of these cost real debugging time.
     `SignOutButton` and do not write that bag into guest `localStorage`.
 27. **Do not commit `NEXT_PUBLIC_SITE_URL=http://localhost:3000` to Vercel.**
     It is baked into OG tags at build time.
+28. **Do not fetch assistant alternatives with a second `searchProductsMany`.**
+    A specific ask already embedded once; siblings come from
+    `fetchProducts` by category. A second embed is slower and often
+    returns the same colour again, so the UI never shows “Also consider”.
+29. **Generated `tsvector` columns must be IMMUTABLE.** `to_tsvector(text, text)`
+    and `array_to_string` are STABLE. Use `'english'::regconfig` inside an
+    IMMUTABLE wrapper (`products_search_document`) or `ALTER TABLE` fails with
+    `generation expression is not immutable`.
+30. **Do not map the word `bag` to `category=gear`.** The leather work tote is
+    `accessories`. That filter dropped it from “leather bag for work”.
+31. **`not red` is not colour=red.** Infer colour only when the name is not
+    preceded by `not` / `no` / `except` / `without`. Rerank also penalises the
+    negated colour.
+32. **Do not add a neural reranker or a second Groq call to rank SKUs.** The
+    catalogue is 45 rows. Hybrid RRF + in-process rerank is the whole ranking
+    stack. Do not raise `stopWhen` either.
+33. **`ask()` must go through `takePendingPrompt()`.** Setting React state and
+    reading it in the same tick under Strict Mode double-sends the hero prompt.
+34. **`Button render={<a>}`** is invalid here for the cart checkout GitHub
+    link. Use a styled `<a>` with `buttonVariants`.
+35. **After `07_hybrid_search.sql`, re-seed.** Tags on the row do not change
+    stored MiniLM vectors until `toEmbeddingText` is embedded again.
 
 ---
 
@@ -1165,7 +1341,8 @@ cp .env.example .env.local
    before the next seed, or dresses will fail the category check. For shopper
    accounts, also run `supabase/04_shopper_auth.sql`, then
    `05_shopper_extras.sql` (wishlist, saved searches, cart sizes), then
-   `06_match_related_products.sql` (similar items from stored vectors).
+   `06_match_related_products.sql` (similar items from stored vectors), then
+   `07_hybrid_search.sql` (product tags and hybrid keyword + vector search).
 4. Add `SUPABASE_SECRET_KEY`, then `npm run seed`. First run downloads the
    ~25 MB embedding model (local Node only).
 5. For production search on Vercel, add `HF_TOKEN` (Hugging Face, free) to
@@ -1185,3 +1362,15 @@ cp .env.example .env.local
    paste a whole local env file that still says `localhost:3000`.
 
 The UI tells you which of these steps is outstanding rather than erroring.
+
+## 20. Assistant eval
+
+`scripts/eval-assistant.ts` (`npm run eval:assistant`) needs `npm run dev` and
+a Groq key. Retrieval cases hit `GET /api/search?fresh=1`. Chat cases `POST`
+`/api/chat` and parse the UI message stream for tool cards and spoken text.
+
+A 28-case run after hybrid search + tags + rerank scored **10/10 retrieval**
+and **16/18 chat** (combined 93%). Remaining chat misses were model variance
+on competitor-analog prompts (search vs only “our own pieces”) and, before
+the negation patch, “not red” being parsed as colour red. Re-run rather than
+treating those numbers as a CI gate.

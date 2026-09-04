@@ -8,7 +8,7 @@ import { type Product } from "@/lib/types";
  * instead of duplicating rows. Artwork lives in `public/products` and is
  * generated art, converted to WebP by `scripts/optimize-images.mjs`.
  */
-export const CATALOGUE: readonly Product[] = [
+export const CATALOGUE_ROWS = [
   {
     id: "1a2b3c4d-1111-4a1b-8c01-0123456789ab",
     name: "Alpine Shell Jacket",
@@ -461,15 +461,121 @@ export const CATALOGUE: readonly Product[] = [
   },
 ];
 
+/** Intent tokens stored on the row and baked into the embedding text. */
+const PRODUCT_TAGS: Record<string, readonly string[]> = {
+  "1a2b3c4d-1111-4a1b-8c01-0123456789ab": [
+    "rain",
+    "waterproof",
+    "trail",
+    "cold",
+  ],
+  "2b3c4d5e-2222-4a2b-8c02-0123456789ac": ["cold", "winter", "insulated"],
+  "3c4d5e6f-3333-4a3b-8c03-0123456789ad": [
+    "rain",
+    "waterproof",
+    "packable",
+    "budget",
+  ],
+  "d6e7f809-dddd-4adb-8c0d-0123456789b7": ["packable", "trail", "heat"],
+  "f8091a2b-ffff-4afb-8c0f-0123456789b9": ["trail", "cold", "softshell"],
+  "4d5e6f70-4444-4a4b-8c04-0123456789ae": ["wool", "merino", "layer", "cold"],
+  "5e6f7081-5555-4a5b-8c05-0123456789af": ["cotton", "casual", "everyday"],
+  "6f708192-6666-4a6b-8c06-0123456789b0": ["casual", "weekend", "cotton"],
+  "e7f8091a-eeee-4aeb-8c0e-0123456789b8": ["cold", "casual", "fleece"],
+  "708192a3-7777-4a7b-8c07-0123456789b1": ["trail", "hike", "pants"],
+  "8192a3b4-8888-4a8b-8c08-0123456789b2": ["heat", "trail", "shorts"],
+  "92a3b4c5-9999-4a9b-8c09-0123456789b3": ["casual", "gym", "stretch"],
+  "091a2b3c-0a0a-4b0b-8c10-0123456789ba": ["heat", "trail", "travel"],
+  "a3b4c5d6-aaaa-4aab-8c0a-0123456789b4": ["trail", "run", "sneakers"],
+  "1a2b3c4e-1b1b-4b1b-8c11-0123456789bb": ["trail", "hike", "approach"],
+  "2b3c4d5f-2c2c-4b2b-8c12-0123456789bc": ["cold", "winter", "insulated"],
+  "b4c5d6e7-bbbb-4abb-8c0b-0123456789b5": ["wool", "cold", "socks"],
+  "3c4d5e60-3d3d-4b3b-8c13-0123456789bd": ["cold", "wool", "beanie"],
+  "c5d6e7f8-cccc-4acb-8c0c-0123456789b6": ["trail", "daypack", "commute"],
+  "4d5e6f71-4e4e-4b4b-8c14-0123456789be": ["trail", "travel", "pack"],
+  "5a1b2c3d-a001-4c01-8d01-0123456789c1": [
+    "rain",
+    "office",
+    "city",
+    "tailored",
+  ],
+  "5a1b2c3d-a002-4c01-8d01-0123456789c2": [
+    "office",
+    "evening",
+    "wool",
+    "tailored",
+  ],
+  "5a1b2c3d-a003-4c01-8d01-0123456789c3": ["casual", "weekend", "denim"],
+  "5a1b2c3d-a004-4c01-8d01-0123456789c4": ["leather", "evening", "black"],
+  "5a1b2c3d-a005-4c01-8d01-0123456789c5": [
+    "office",
+    "cotton",
+    "shirt",
+    "everyday",
+  ],
+  "5a1b2c3d-a006-4c01-8d01-0123456789c6": ["office", "cold", "wool", "cashmere"],
+  "5a1b2c3d-a007-4c01-8d01-0123456789c7": ["casual", "commute", "weekend"],
+  "5a1b2c3d-a008-4c01-8d01-0123456789c8": ["silk", "evening", "office"],
+  "5a1b2c3d-a009-4c01-8d01-0123456789c9": ["heat", "casual", "cotton"],
+  "5a1b2c3d-a00a-4c01-8d01-0123456789ca": ["denim", "casual", "everyday"],
+  "5a1b2c3d-a00b-4c01-8d01-0123456789cb": [
+    "office",
+    "travel",
+    "everyday",
+    "cotton",
+  ],
+  "5a1b2c3d-a00c-4c01-8d01-0123456789cc": [
+    "office",
+    "tailored",
+    "wool",
+    "evening",
+  ],
+  "5a1b2c3d-a00d-4c01-8d01-0123456789cd": ["heat", "linen", "casual"],
+  "5a1b2c3d-a00e-4c01-8d01-0123456789ce": [
+    "evening",
+    "dinner",
+    "silk",
+    "black",
+  ],
+  "5a1b2c3d-a00f-4c01-8d01-0123456789cf": ["casual", "travel", "weekend"],
+  "5a1b2c3d-a010-4c01-8d01-0123456789d0": ["office", "day", "cotton"],
+  "5a1b2c3d-a011-4c01-8d01-0123456789d1": ["evening", "wool", "cold"],
+  "5a1b2c3d-a012-4c01-8d01-0123456789d2": [
+    "sneakers",
+    "city",
+    "leather",
+    "everyday",
+  ],
+  "5a1b2c3d-a013-4c01-8d01-0123456789d3": ["leather", "office", "evening"],
+  "5a1b2c3d-a014-4c01-8d01-0123456789d4": ["office", "leather", "tailored"],
+  "5a1b2c3d-a015-4c01-8d01-0123456789d5": ["casual", "city", "walking"],
+  "5a1b2c3d-a016-4c01-8d01-0123456789d6": ["office", "leather", "work", "bag"],
+  "5a1b2c3d-a017-4c01-8d01-0123456789d7": ["leather", "everyday"],
+  "5a1b2c3d-a018-4c01-8d01-0123456789d8": ["wool", "cold", "office"],
+  "5a1b2c3d-a019-4c01-8d01-0123456789d9": ["travel", "canvas", "weekend"],
+};
+
+export const CATALOGUE: readonly Product[] = CATALOGUE_ROWS.map((row) => ({
+  ...row,
+  category: row.category as Product["category"],
+  tags: [...(PRODUCT_TAGS[row.id] ?? [])],
+}));
+
 /** The text that gets embedded, richer than the description alone so that
  *  attribute-flavoured queries ("something warm in red") still match well. */
 export function toEmbeddingText(
-  product: Pick<Product, "name" | "description" | "category" | "color">,
+  product: Pick<Product, "name" | "description" | "category" | "color"> & {
+    tags?: readonly string[];
+  },
 ): string {
+  const tags = product.tags ?? [];
   return [
     product.name,
     `Category: ${product.category}.`,
     `Colour: ${product.color}.`,
+    tags.length > 0 ? `Tags: ${tags.join(", ")}.` : null,
     product.description,
-  ].join(" ");
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
 }

@@ -13,7 +13,8 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur-md">
       <p className="border-b bg-muted/60 py-1.5 text-center text-xs text-muted-foreground">
-        Free shipping over $150 &middot; 30-day returns on everything
+        Made by Omar Saleh &middot; AI e-commerce portfolio demo &middot; Nothing
+        here is for sale
       </p>
 
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:px-6">
@@ -23,7 +24,8 @@ export function SiteHeader() {
           href="/"
           className="font-display shrink-0 text-lg font-semibold tracking-tight sm:text-xl"
         >
-          Trailmark
+          <span className="sm:hidden">Omar</span>
+          <span className="hidden sm:inline">Omar Saleh</span>
         </Link>
 
         <nav className="ml-6 hidden items-center gap-1 xl:flex">

@@ -19,7 +19,7 @@ import { findProductBySlug } from "@/lib/products";
 const SERVICES = [
   { icon: Truck, label: "Free shipping over $150" },
   { icon: RotateCcw, label: "30-day returns, no questions" },
-  { icon: Wrench, label: "Free repairs for the life of the piece" },
+  { icon: Wrench, label: "Demo store. Nothing actually ships." },
 ] as const;
 
 export async function generateMetadata({

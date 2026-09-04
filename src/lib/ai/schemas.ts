@@ -22,7 +22,7 @@ export const searchProductsInputSchema = z.object({
     .min(1)
     .max(MAX_SEARCH_QUERIES)
     .describe(
-      "One to seven natural-language descriptions, searched together in a single call. For a single request or a browse question ('what do you have for men'), use one or two broad entries — never one per category. For an outfit, use one entry per garment. Describe the qualities the shopper mentioned rather than keywords.",
+      "One to seven natural-language descriptions, searched together in a single call. For a single request or a browse question ('what do you have for men'), use one or two broad entries, never one per category. For an outfit, use one entry per garment. Describe the qualities the shopper mentioned rather than keywords.",
     ),
   category: categorySchema
     .optional()

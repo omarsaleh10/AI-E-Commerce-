@@ -4,7 +4,9 @@ import { CATALOGUE, toEmbeddingText } from "@/lib/catalogue";
 import { canAttemptQueryEmbed, embedAll, tryEmbedAll } from "@/lib/embeddings";
 import { isSupabaseConfigured } from "@/lib/env";
 import { filterProducts } from "@/lib/filter-products";
+import { inferSpecificFilters } from "@/lib/intent";
 import { rankByLexicalMatch } from "@/lib/lexical-search";
+import { candidateLimit, rerankProducts } from "@/lib/rerank";
 import { findBySlug } from "@/lib/slug";
 import {
   matchProducts,
@@ -85,9 +87,20 @@ async function searchLocalMany({
   filters: ProductFilters;
   limit: number;
 }): Promise<ScoredProduct[][]> {
-  const filtered = filterProducts(CATALOGUE, { ...filters, ids: null });
   const lexical = (): ScoredProduct[][] =>
-    queries.map((query) => rankByLexicalMatch(filtered, query, limit));
+    queries.map((query) => {
+      const inferred = inferSpecificFilters(query, filters);
+      return rerankProducts({
+        products: rankByLexicalMatch(
+          filterProducts(CATALOGUE, { ...inferred, ids: null }),
+          query,
+          candidateLimit(limit),
+        ),
+        query,
+        filters: inferred,
+        limit,
+      });
+    });
 
   if (!canAttemptQueryEmbed()) return lexical();
 
@@ -101,16 +114,25 @@ async function searchLocalMany({
     return lexical();
   }
 
-  return queryVectors.map((queryVector) => {
-    const scored: ScoredProduct[] = CATALOGUE.map((product, index) => ({
+  return queryVectors.map((queryVector, index) => {
+    const query = queries[index] ?? "";
+    const inferred = inferSpecificFilters(query, filters);
+    const scored: ScoredProduct[] = CATALOGUE.map((product, vectorIndex) => ({
       ...product,
-      similarity: cosineSimilarity(queryVector, vectors[index] ?? []),
+      similarity: cosineSimilarity(queryVector, vectors[vectorIndex] ?? []),
     }));
 
-    return filterProducts(scored, { ...filters, ids: null })
+    const candidates = filterProducts(scored, { ...inferred, ids: null })
       .filter((product) => product.similarity >= SIMILARITY_THRESHOLD)
       .sort((a, b) => b.similarity - a.similarity)
-      .slice(0, limit);
+      .slice(0, candidateLimit(limit));
+
+    return rerankProducts({
+      products: candidates,
+      query,
+      filters: inferred,
+      limit,
+    });
   });
 }
 
@@ -143,9 +165,23 @@ export async function searchProductsMany({
   if (queryVectors) {
     try {
       return await Promise.all(
-        queryVectors.map((embedding) =>
-          matchProducts({ embedding, filters, limit }),
-        ),
+        queryVectors.map((embedding, index) => {
+          const query = queries[index] ?? "";
+          const inferred = inferSpecificFilters(query, filters);
+          return matchProducts({
+            embedding,
+            queryText: query,
+            filters: inferred,
+            limit: candidateLimit(limit),
+          }).then((candidates) =>
+            rerankProducts({
+              products: candidates,
+              query,
+              filters: inferred,
+              limit,
+            }),
+          );
+        }),
       );
     } catch {
       // RPC or vector mismatch: still answer with keywords.
@@ -153,7 +189,19 @@ export async function searchProductsMany({
   }
 
   const catalogue = await selectProducts({ ...filters, ids: null });
-  return queries.map((query) => rankByLexicalMatch(catalogue, query, limit));
+  return queries.map((query) => {
+    const inferred = inferSpecificFilters(query, filters);
+    return rerankProducts({
+      products: rankByLexicalMatch(
+        filterProducts(catalogue, { ...inferred, ids: null }),
+        query,
+        candidateLimit(limit),
+      ),
+      query,
+      filters: inferred,
+      limit,
+    });
+  });
 }
 
 export async function searchProducts({

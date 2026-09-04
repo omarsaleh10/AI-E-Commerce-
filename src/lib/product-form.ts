@@ -24,12 +24,12 @@ export const productInputSchema = z.object({
     .max(80, "Keep the name under 80 characters"),
   description: z
     .string({
-      error: "Describe the product — this is what semantic search reads",
+      error: "Describe the product. This is what semantic search reads.",
     })
     .trim()
     .min(
       MIN_DESCRIPTION,
-      `Write at least ${String(MIN_DESCRIPTION)} characters — this text is what semantic search matches against`,
+      `Write at least ${String(MIN_DESCRIPTION)} characters. This text is what semantic search matches against.`,
     )
     .max(600, "Keep the description under 600 characters"),
   price: z.coerce

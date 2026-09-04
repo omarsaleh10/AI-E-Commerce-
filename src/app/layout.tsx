@@ -13,6 +13,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { TrailLoader } from "@/components/trail-loader";
 import { Toaster } from "@/components/ui/sonner";
 import { WishlistProvider } from "@/components/wishlist/wishlist-provider";
+import { GITHUB_URL, SITE_DESCRIPTION, SITE_TITLE } from "@/lib/site";
 import { getSiteUrl } from "@/lib/site-url";
 
 import "./globals.css";
@@ -37,16 +38,16 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   title: {
-    default: "Trailmark Outfitters — Clothes for the trail and the rest of the week",
-    template: "%s · Trailmark Outfitters",
+    default: SITE_TITLE,
+    template: "%s · Omar Saleh",
   },
-  description:
-    "Outdoor gear, everyday clothing and a conversational assistant that searches the catalogue by meaning rather than keywords.",
+  description: SITE_DESCRIPTION,
+  authors: [{ name: "Omar Saleh", url: GITHUB_URL }],
   openGraph: {
-    title: "Trailmark Outfitters",
-    description: "Clothes and gear, searchable by meaning.",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
     type: "website",
-    images: [{ url: "/hero-ridgeline.webp" }],
+    images: [{ url: "/products/column-slip.webp" }],
   },
 };
 
@@ -64,6 +65,11 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} ${fraunces.variable}`}
     >
       <body className="antialiased">
+        <noscript
+          dangerouslySetInnerHTML={{
+            __html: "<!-- Built by Omar Saleh. Portfolio demo. -->",
+          }}
+        />
         <ThemeProvider>
           <NuqsAdapter>
             <CartProvider>

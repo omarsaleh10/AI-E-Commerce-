@@ -20,7 +20,8 @@ const cachedSearch = unstable_cache(
  * matches without a navigation.
  */
 export async function GET(request: Request): Promise<Response> {
-  const raw = new URL(request.url).searchParams.get("q") ?? "";
+  const url = new URL(request.url);
+  const raw = url.searchParams.get("q") ?? "";
   const parsed = querySchema.safeParse(raw);
 
   if (!parsed.success) {
@@ -28,7 +29,10 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
-    const products = await cachedSearch(parsed.data);
+    const products =
+      url.searchParams.get("fresh") === "1"
+        ? await searchProducts({ query: parsed.data, limit: 6 })
+        : await cachedSearch(parsed.data);
 
     return Response.json({
       query: parsed.data,

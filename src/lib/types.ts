@@ -36,6 +36,7 @@ export const productSchema = z.object({
   category: categorySchema,
   color: z.string().min(1),
   image_url: imageSrcSchema,
+  tags: z.array(z.string().min(1).max(32)).max(24).default([]),
 });
 export type Product = z.infer<typeof productSchema>;
 

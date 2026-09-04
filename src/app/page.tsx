@@ -1,11 +1,12 @@
-import { ArrowRight, Leaf, Recycle, Truck } from "lucide-react";
+import { ArrowRight, CreditCard, Search, SlidersHorizontal } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
 import { AssistantButton } from "@/components/chat/assistant-trigger";
+import { ExampleAskList, HomeHero } from "@/components/home-hero";
 import { ProductRail } from "@/components/product-rail";
 import { SetupNotice } from "@/components/setup-notice";
-import { buttonVariants } from "@/components/ui/button";
+import { fallbackHeroPreview } from "@/lib/hero";
 import { CATEGORY_LINKS, categoryHref } from "@/lib/nav";
 import { fetchProducts } from "@/lib/products";
 import { type Product } from "@/lib/types";
@@ -20,31 +21,26 @@ const MIGRATION_STEPS = [
   "In the Supabase dashboard, open SQL Editor and run supabase/01_schema.sql.",
   "Run supabase/02_match_products.sql the same way.",
   "If the table already existed, also run supabase/03_add_dresses.sql.",
+  "Run supabase/07_hybrid_search.sql for tagged hybrid search.",
   "Add SUPABASE_SECRET_KEY to .env.local, then run: npm run seed",
 ] as const;
 
 const PROMISES = [
   {
-    icon: Truck,
-    title: "Free shipping over $150",
-    body: "Dispatched within a day from Boulder, Colorado.",
+    icon: Search,
+    title: "Search by meaning",
+    body: "Ask in your own words. The assistant finds pieces by intent, not keywords.",
   },
   {
-    icon: Recycle,
-    title: "Repaired, not replaced",
-    body: "Free repairs on any seam or zip for the life of the garment.",
+    icon: SlidersHorizontal,
+    title: "Filters that follow the chat",
+    body: "Name a colour or a budget and the shop page updates to match.",
   },
   {
-    icon: Leaf,
-    title: "Traceable materials",
-    body: "Responsible down and recycled face fabrics throughout.",
+    icon: CreditCard,
+    title: "Checkout is a prop",
+    body: "The bag works. Payment does not. This is a portfolio demo, not a store.",
   },
-] as const;
-
-const EXAMPLE_QUERIES = [
-  "something warm for an alpine start",
-  "a black dress I can wear to dinner",
-  "comfortable sneakers for walking around the city",
 ] as const;
 
 export default async function Home() {
@@ -73,45 +69,14 @@ export default async function Home() {
   const underHundred = products
     .filter((product) => product.price < 100)
     .slice(0, 4);
+  const hero = fallbackHeroPreview(products);
 
   return (
     <>
-      <section className="relative isolate flex min-h-[34rem] items-end overflow-hidden lg:min-h-[38rem]">
-        <Image
-          src="/hero-ridgeline.webp"
-          alt="A hiker standing on a granite ridgeline at golden hour"
-          fill
-          priority
-          sizes="100vw"
-          className="-z-10 object-cover"
-        />
-        <div className="absolute inset-0 -z-10 bg-gradient-to-t from-black/75 via-black/25 to-black/10" />
-
-        <div className="mx-auto w-full max-w-7xl px-4 pb-14 sm:px-6">
-          <div className="max-w-2xl space-y-5">
-            <p className="eyebrow text-white/80">Trail and town</p>
-            <h1 className="font-display text-4xl leading-[1.05] font-semibold text-white sm:text-5xl lg:text-6xl">
-              Clothes for the hour before sunrise — and after it
-            </h1>
-            <p className="max-w-lg text-base leading-relaxed text-white/85">
-              Shells and packs for cold starts, plus shirts, jeans, dresses and
-              sneakers for the rest of the week. Or describe the day you have
-              planned, and let the assistant pick.
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Link
-                href="/shop"
-                className={buttonVariants({ className: "h-12 px-6 text-sm" })}
-              >
-                Shop the collection
-              </Link>
-              <AssistantButton className="h-12 border border-white/25 bg-white/10 px-6 text-sm text-white backdrop-blur-sm hover:bg-white/20">
-                Ask the assistant
-              </AssistantButton>
-            </div>
-          </div>
-        </div>
-      </section>
+      <HomeHero
+        initialPick={hero.pick}
+        initialAlternatives={hero.alternatives}
+      />
 
       <div className="mx-auto max-w-7xl space-y-20 px-4 py-16 sm:px-6 sm:py-20">
         <section className="space-y-6">
@@ -120,12 +85,12 @@ export default async function Home() {
               Shop by category
             </h2>
             <p className="text-sm text-muted-foreground">
-              {CATEGORY_LINKS.length} categories, {products.length} pieces —
-              trail kit and everyday wardrobe in one catalogue.
+              {CATEGORY_LINKS.length} categories, {products.length} pieces.
+              Everyday clothing in one catalogue.
             </p>
           </div>
 
-              <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+          <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
             {CATEGORY_LINKS.map((link) => (
               <li key={link.category}>
                 <Link
@@ -157,7 +122,7 @@ export default async function Home() {
 
         <ProductRail
           title="New this season"
-          description="The pieces we have been reaching for this season, on trail and off."
+          description="The pieces we have been reaching for this season."
           products={newArrivals}
           href="/shop"
         />
@@ -169,34 +134,25 @@ export default async function Home() {
                 Search that understands
               </p>
               <h2 className="font-display text-2xl font-semibold sm:text-3xl">
-                Describe the day. Get the kit.
+                Describe what you need. See the pieces.
               </h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Our assistant reads meaning rather than matching keywords, so you
-                can ask the way you would ask a person behind the counter. It
-                narrows the shop for you as it goes.
+                The assistant reads meaning rather than matching keywords, so you
+                can ask the way you would in a shop. It narrows the catalogue as
+                you go.
               </p>
               <AssistantButton className="h-11 px-5 text-sm">
                 Try the assistant
               </AssistantButton>
             </div>
 
-            <ul className="space-y-2.5">
-              {EXAMPLE_QUERIES.map((query) => (
-                <li
-                  key={query}
-                  className="rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground"
-                >
-                  &ldquo;{query}&rdquo;
-                </li>
-              ))}
-            </ul>
+            <ExampleAskList />
           </div>
         </section>
 
         <ProductRail
           title="Under $100"
-          description="Everyday layers and small goods that will not eat the week’s budget."
+          description="Everyday layers and small goods that will not eat the week's budget."
           products={underHundred}
           href="/shop?maxPrice=100"
           linkLabel="Shop all under $100"

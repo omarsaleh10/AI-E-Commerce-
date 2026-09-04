@@ -29,7 +29,7 @@ export function MobileNav() {
 
       <SheetContent side="left" className="w-72">
         <SheetHeader>
-          <SheetTitle className="font-display text-lg">Trailmark</SheetTitle>
+          <SheetTitle className="font-display text-lg">Omar Saleh</SheetTitle>
         </SheetHeader>
 
         <nav className="flex flex-col px-2">

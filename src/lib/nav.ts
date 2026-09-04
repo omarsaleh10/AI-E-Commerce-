@@ -13,7 +13,7 @@ export const CATEGORY_LINKS: readonly CategoryLink[] = [
   {
     category: "jackets",
     label: "Jackets",
-    blurb: "Shells, coats and blazers",
+    blurb: "Coats and blazers",
     image: "/products/alpine-shell.webp",
   },
   {
@@ -37,7 +37,7 @@ export const CATEGORY_LINKS: readonly CategoryLink[] = [
   {
     category: "footwear",
     label: "Footwear",
-    blurb: "Trail, sneakers and boots",
+    blurb: "Sneakers and boots",
     image: "/products/pavement-sneaker.webp",
   },
   {
@@ -49,7 +49,7 @@ export const CATEGORY_LINKS: readonly CategoryLink[] = [
   {
     category: "gear",
     label: "Bags",
-    blurb: "Daypacks and weekenders",
+    blurb: "Daypacks and travel bags",
     image: "/products/overnight-weekender.webp",
   },
 ];

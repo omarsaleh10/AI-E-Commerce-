@@ -20,6 +20,7 @@ const MIGRATION_STEPS = [
   "In the Supabase dashboard, open SQL Editor and run supabase/01_schema.sql.",
   "Run supabase/02_match_products.sql the same way.",
   "If the table already existed, also run supabase/03_add_dresses.sql.",
+  "Run supabase/07_hybrid_search.sql for tagged hybrid search.",
   "Add SUPABASE_SECRET_KEY to .env.local, then run: npm run seed",
 ] as const;
 
@@ -39,8 +40,8 @@ function facetColors(products: readonly Product[]): string[] {
 }
 
 function titleFor(category: string | null): string {
-  if (category === null) return "All gear";
-  return CATEGORY_LINKS.find((link) => link.category === category)?.label ?? "All gear";
+  if (category === null) return "All";
+  return CATEGORY_LINKS.find((link) => link.category === category)?.label ?? "All";
 }
 
 export async function generateMetadata({

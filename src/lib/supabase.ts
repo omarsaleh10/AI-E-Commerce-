@@ -12,7 +12,7 @@ import {
   type ScoredProduct,
 } from "@/lib/types";
 
-const PRODUCT_COLUMNS = "id, name, description, price, category, color, image_url";
+const PRODUCT_COLUMNS = "id, name, description, price, category, color, image_url, tags";
 
 let client: SupabaseClient | undefined;
 
@@ -54,15 +54,18 @@ export async function selectProducts(
 /** Vector similarity search via the `match_products` RPC. */
 export async function matchProducts({
   embedding,
+  queryText = "",
   filters,
   limit,
 }: {
   embedding: number[];
+  queryText?: string;
   filters: ProductFilters;
   limit: number;
 }): Promise<ScoredProduct[]> {
   const { data, error } = await getClient().rpc("match_products", {
     query_embedding: embedding,
+    query_text: queryText,
     match_count: limit,
     filter_category: filters.category,
     filter_color: filters.color,
@@ -72,7 +75,7 @@ export async function matchProducts({
 
   if (error) {
     throw new Error(
-      `match_products failed: ${error.message}. Did you run supabase/02_match_products.sql?`,
+      `match_products failed: ${error.message}. Did you run supabase/07_hybrid_search.sql?`,
     );
   }
 

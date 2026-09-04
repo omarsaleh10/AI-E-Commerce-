@@ -12,6 +12,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "seed": "tsx scripts/seed.ts",
+    "eval:assistant": "tsx scripts/eval-assistant.ts",
     "images": "node scripts/optimize-images.mjs"
   },
   "dependencies": {

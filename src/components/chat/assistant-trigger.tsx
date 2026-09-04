@@ -6,13 +6,13 @@ import { useAssistant } from "@/components/chat/assistant-context";
 import { Button } from "@/components/ui/button";
 
 export function AssistantIconTrigger() {
-  const { setOpen } = useAssistant();
+  const { ask } = useAssistant();
 
   return (
     <Button
       variant="ghost"
       size="icon"
-      onClick={() => setOpen(true)}
+      onClick={() => ask()}
       aria-label="Open the shopping assistant"
     >
       <Sparkles className="size-4.5" />
@@ -27,10 +27,10 @@ export function AssistantButton({
   children: React.ReactNode;
   className?: string;
 }) {
-  const { setOpen } = useAssistant();
+  const { ask } = useAssistant();
 
   return (
-    <Button onClick={() => setOpen(true)} className={className}>
+    <Button onClick={() => ask()} className={className}>
       <Sparkles className="size-4" />
       {children}
     </Button>

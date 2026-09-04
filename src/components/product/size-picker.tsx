@@ -45,7 +45,7 @@ export function SizePicker({
         })}
       </div>
       <p className="text-xs text-muted-foreground">
-        Sizes are a demo — every piece ships as shown.
+        Sizes are a demo. Every piece ships as shown.
       </p>
     </div>
   );

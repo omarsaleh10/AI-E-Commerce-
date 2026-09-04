@@ -18,7 +18,7 @@ import { productSchema, type Product } from "@/lib/types";
  * `requireAdmin()` first.
  */
 
-const COLUMNS = "id, name, description, price, category, color, image_url";
+const COLUMNS = "id, name, description, price, category, color, image_url, tags";
 
 let client: SupabaseClient | undefined;
 
@@ -54,8 +54,12 @@ export async function listProductsForAdmin(): Promise<Product[]> {
  * available. On Vercel without `HF_TOKEN`, the vector is omitted so the save
  * still succeeds; the product remains visible in the grid.
  */
-async function toRow(input: ProductInput) {
-  return { ...input, embedding: await tryEmbed(toEmbeddingText(input)) };
+async function toRow(input: ProductInput, tags: readonly string[] = []) {
+  return {
+    ...input,
+    tags: [...tags],
+    embedding: await tryEmbed(toEmbeddingText({ ...input, tags })),
+  };
 }
 
 export async function insertProduct(input: ProductInput): Promise<Product> {
@@ -75,9 +79,21 @@ export async function updateProduct(
   id: string,
   input: ProductInput,
 ): Promise<Product> {
+  const { data: current, error: readError } = await getWriteClient()
+    .from("products")
+    .select("tags")
+    .eq("id", id)
+    .single();
+
+  if (readError) fail("save the product", readError.message);
+
+  const tags = Array.isArray(current?.tags)
+    ? current.tags.filter((tag): tag is string => typeof tag === "string")
+    : [];
+
   const { data, error } = await getWriteClient()
     .from("products")
-    .update(await toRow(input))
+    .update(await toRow(input, tags))
     .eq("id", id)
     .select(COLUMNS)
     .single();

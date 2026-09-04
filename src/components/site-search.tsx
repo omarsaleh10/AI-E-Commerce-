@@ -22,7 +22,7 @@ import { toSlug } from "@/lib/slug";
 import { scoredProductSchema, type ScoredProduct } from "@/lib/types";
 
 const SUGGESTIONS = [
-  "warm for an alpine start",
+  "a navy blazer for the office",
   "a black dress for dinner",
   "leather sneakers for the city",
 ] as const;

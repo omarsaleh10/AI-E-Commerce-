@@ -4,7 +4,7 @@ export default function Loading() {
   return (
     <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4">
       <TrailBlazes size="lg" />
-      <p className="eyebrow text-muted-foreground">On the trail</p>
+      <p className="eyebrow text-muted-foreground">One moment</p>
     </div>
   );
 }

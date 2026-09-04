@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { AssistantMarkdown } from "@/components/chat/assistant-markdown";
+import { useAssistant } from "@/components/chat/assistant-context";
 import { ProductCarousel } from "@/components/chat/product-carousel";
 import { useSearchMemory } from "@/components/search/search-memory-provider";
 import { TrailBlazes } from "@/components/trail-blazes";
@@ -25,11 +26,12 @@ const SUGGESTIONS = [
   "Show me red jackets under $100",
   "A black dress for dinner this weekend",
   "Comfortable sneakers for walking around the city",
-  "Something warm for an alpine start",
+  "A navy blazer for the office",
 ] as const;
 
 export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
   const [input, setInput] = useState("");
+  const { open, pendingPrompt, takePendingPrompt } = useAssistant();
   const { messages, sendMessage, status, error } = useChat<ChatMessage>({
     transport,
   });
@@ -42,6 +44,13 @@ export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
 
   const busy = status === "submitted" || status === "streaming";
   const lastMessageId = messages.at(-1)?.id;
+
+  useEffect(() => {
+    if (!open || pendingPrompt === null || busy) return;
+    const text = takePendingPrompt();
+    if (text === null) return;
+    void sendMessage({ text });
+  }, [open, pendingPrompt, busy, sendMessage, takePendingPrompt]);
 
   useEffect(() => {
     for (const message of messages) {

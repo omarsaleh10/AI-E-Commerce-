@@ -50,7 +50,7 @@ export default async function AccountPage() {
 
         <p className="text-sm text-muted-foreground">
           Your cart, saved pieces, and recent searches sync while you are signed
-          in. Checkout is still a demo — nothing here actually ships.
+          in. Checkout is still a demo. Nothing here actually ships.
         </p>
 
         <SignOutButton />
