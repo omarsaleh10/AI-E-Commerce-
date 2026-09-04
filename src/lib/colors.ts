@@ -20,6 +20,9 @@ const SWATCHES: Record<string, string> = {
   charcoal: "#3a3835",
   indigo: "#3d4a6b",
   rust: "#9a5a32",
+  camel: "#c19a6b",
+  brown: "#5c4033",
+  sand: "#d4c5a9",
 };
 
 /** Offered as suggestions in the admin form; the column itself is free text. */

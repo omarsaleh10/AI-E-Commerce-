@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { AddToCartForm } from "@/components/cart/add-to-cart-form";
+import { PdpStylist } from "@/components/product/pdp-stylist";
 import {
   RelatedProducts,
   RelatedProductsSkeleton,
@@ -140,7 +141,11 @@ export default async function ProductPage({
         </div>
       </div>
 
-      <div className="mt-24">
+      <div className="mt-16 sm:mt-20">
+        <PdpStylist product={product} />
+      </div>
+
+      <div className="mt-20 sm:mt-24">
         <Suspense fallback={<RelatedProductsSkeleton />}>
           <RelatedProducts product={product} />
         </Suspense>

@@ -459,6 +459,156 @@ export const CATALOGUE_ROWS = [
     color: "olive",
     image_url: "/products/overnight-weekender.webp",
   },
+  {
+    id: "5a1b2c3d-b001-4c01-8d01-0123456789e1",
+    name: "Atelier Double-Breasted Overcoat",
+    description:
+      "A sweeping double-breasted coat tailored in heavy double-faced Italian wool, featuring horn buttons, relaxed shoulders, and deep welt pockets that layer effortlessly over knitwear.",
+    price: 380,
+    category: "jackets",
+    color: "camel",
+    image_url: "/products/atelier-overcoat.webp",
+  },
+  {
+    id: "5a1b2c3d-b002-4c01-8d01-0123456789e2",
+    name: "Merino Ribbed Turtleneck",
+    description:
+      "Spun from extra-fine 19.5-micron merino wool in a dense rib knit that holds its shape, providing lightweight warmth under a tailored blazer or trench.",
+    price: 120,
+    category: "tops",
+    color: "charcoal",
+    image_url: "/products/ribbed-turtleneck.webp",
+  },
+  {
+    id: "5a1b2c3d-b003-4c01-8d01-0123456789e3",
+    name: "Pleated Wide-Leg Wool Trouser",
+    description:
+      "High-rise trousers with double forward pleats and a generous drape through the leg, cut from wrinkle-resistant tropical wool with side adjusters.",
+    price: 195,
+    category: "pants",
+    color: "navy",
+    image_url: "/products/pleated-trouser-navy.webp",
+  },
+  {
+    id: "5a1b2c3d-b004-4c01-8d01-0123456789e4",
+    name: "Velvet Slip Midi Dress",
+    description:
+      "A bias-cut evening dress in lustrous silk-blend velvet with delicate spaghetti straps and a soft scoop neck, crafted for autumn dinners and gallery openings.",
+    price: 210,
+    category: "dresses",
+    color: "burgundy",
+    image_url: "/products/velvet-slip-dress.webp",
+  },
+  {
+    id: "5a1b2c3d-b005-4c01-8d01-0123456789e5",
+    name: "Lug-Sole Calfskin Derby",
+    description:
+      "Full-grain French calfskin with a storm welt and lightweight Vibram lug sole, combining traditional bench-made polish with weather-ready grip.",
+    price: 225,
+    category: "footwear",
+    color: "black",
+    image_url: "/products/lug-derby.webp",
+  },
+  {
+    id: "5a1b2c3d-b006-4c01-8d01-0123456789e6",
+    name: "Waxed Cotton Barn Jacket",
+    description:
+      "Ten-ounce weather-resistant waxed canvas with a soft corduroy collar, storm flap brass zip, and flannel-lined handwarmer pockets that age with character.",
+    price: 265,
+    category: "jackets",
+    color: "olive",
+    image_url: "/products/waxed-barn-jacket.webp",
+  },
+  {
+    id: "5a1b2c3d-b007-4c01-8d01-0123456789e7",
+    name: "Japanese Chambray Workshirt",
+    description:
+      "Selvedge cotton chambray with triple-needle chainstitch construction and cat-eye pearl buttons, soft-washed for an authentic broken-in drape.",
+    price: 98,
+    category: "tops",
+    color: "blue",
+    image_url: "/products/chambray-workshirt.webp",
+  },
+  {
+    id: "5a1b2c3d-b008-4c01-8d01-0123456789e8",
+    name: "Ecru Selvedge Denim Pant",
+    description:
+      "Thirteen-ounce unbleached selvedge denim woven on vintage shuttle looms, offering an architectural straight cut with subtle natural cotton-fleck texture.",
+    price: 175,
+    category: "pants",
+    color: "cream",
+    image_url: "/products/ecru-selvedge-jean.webp",
+  },
+  {
+    id: "5a1b2c3d-b009-4c01-8d01-0123456789e9",
+    name: "Storm Commuter Roll-Top Pack",
+    description:
+      "Welded waterproof TPU roll-top pack with a magnetic Fidlock buckle, padded 16-inch laptop sleeve, and reflective lash points for rainy bike commutes.",
+    price: 155,
+    category: "gear",
+    color: "black",
+    image_url: "/products/commuter-rolltop.webp",
+  },
+  {
+    id: "5a1b2c3d-b010-4c01-8d01-0123456789ea",
+    name: "Waxed Canvas Field Cap",
+    description:
+      "Low-profile six-panel cap in water-shedding dry waxed canvas with an adjustable bridle leather strap and brass buckle.",
+    price: 42,
+    category: "accessories",
+    color: "brown",
+    image_url: "/products/waxed-field-cap.webp",
+  },
+  {
+    id: "5a1b2c3d-b011-4c01-8d01-0123456789eb",
+    name: "Linen Camp-Collar Shirt",
+    description:
+      "Airy French flax linen with a convertible Cuban collar and mother-of-pearl buttons, designed for humid city walks and coastal getaways.",
+    price: 85,
+    category: "tops",
+    color: "sand",
+    image_url: "/products/linen-camp-shirt.webp",
+  },
+  {
+    id: "5a1b2c3d-b012-4c01-8d01-0123456789ec",
+    name: "Tiered Linen Sundress",
+    description:
+      "A breezy A-line silhouette with tiered gathered panels, deep side pockets, and an adjustable tie back in pure washed linen.",
+    price: 160,
+    category: "dresses",
+    color: "white",
+    image_url: "/products/tiered-linen-dress.webp",
+  },
+  {
+    id: "5a1b2c3d-b013-4c01-8d01-0123456789ed",
+    name: "Drawstring Linen Trouser",
+    description:
+      "Relaxed-fit linen pant featuring an elasticated drawstring waistband and tailored front crease, merging loungewear comfort with smart lines.",
+    price: 115,
+    category: "pants",
+    color: "olive",
+    image_url: "/products/drawstring-linen-pant.webp",
+  },
+  {
+    id: "5a1b2c3d-b014-4c01-8d01-0123456789ee",
+    name: "Woven Raffia Market Tote",
+    description:
+      "Hand-woven natural raffia tote bag trimmed with vegetable-tanned bridle leather handles, spacious enough for beach towels or farmers' market hauls.",
+    price: 95,
+    category: "accessories",
+    color: "tan",
+    image_url: "/products/raffia-market-tote.webp",
+  },
+  {
+    id: "5a1b2c3d-b015-4c01-8d01-0123456789ef",
+    name: "Minimalist Canvas Deck Sneaker",
+    description:
+      "Vulcanized organic canvas low-top sneaker with an OrthoLite cushioned footbed and siped rubber outsole for non-slip summer strolls.",
+    price: 90,
+    category: "footwear",
+    color: "white",
+    image_url: "/products/canvas-deck-sneaker.webp",
+  },
 ];
 
 /** Intent tokens stored on the row and baked into the embedding text. */
@@ -553,6 +703,96 @@ const PRODUCT_TAGS: Record<string, readonly string[]> = {
   "5a1b2c3d-a017-4c01-8d01-0123456789d7": ["leather", "everyday"],
   "5a1b2c3d-a018-4c01-8d01-0123456789d8": ["wool", "cold", "office"],
   "5a1b2c3d-a019-4c01-8d01-0123456789d9": ["travel", "canvas", "weekend"],
+  "5a1b2c3d-b001-4c01-8d01-0123456789e1": [
+    "office",
+    "wool",
+    "cold",
+    "tailored",
+    "evening",
+  ],
+  "5a1b2c3d-b002-4c01-8d01-0123456789e2": [
+    "office",
+    "wool",
+    "cold",
+    "merino",
+  ],
+  "5a1b2c3d-b003-4c01-8d01-0123456789e3": [
+    "office",
+    "tailored",
+    "wool",
+    "evening",
+  ],
+  "5a1b2c3d-b004-4c01-8d01-0123456789e4": [
+    "evening",
+    "dinner",
+    "formal",
+    "wedding",
+  ],
+  "5a1b2c3d-b005-4c01-8d01-0123456789e5": [
+    "leather",
+    "office",
+    "evening",
+    "city",
+  ],
+  "5a1b2c3d-b006-4c01-8d01-0123456789e6": [
+    "rain",
+    "waterproof",
+    "heritage",
+    "outdoor",
+  ],
+  "5a1b2c3d-b007-4c01-8d01-0123456789e7": [
+    "casual",
+    "cotton",
+    "work",
+    "everyday",
+  ],
+  "5a1b2c3d-b008-4c01-8d01-0123456789e8": [
+    "denim",
+    "casual",
+    "everyday",
+    "summer",
+  ],
+  "5a1b2c3d-b009-4c01-8d01-0123456789e9": [
+    "rain",
+    "waterproof",
+    "commute",
+    "bag",
+  ],
+  "5a1b2c3d-b010-4c01-8d01-0123456789ea": [
+    "rain",
+    "casual",
+    "outdoor",
+  ],
+  "5a1b2c3d-b011-4c01-8d01-0123456789eb": [
+    "heat",
+    "summer",
+    "linen",
+    "casual",
+  ],
+  "5a1b2c3d-b012-4c01-8d01-0123456789ec": [
+    "heat",
+    "summer",
+    "linen",
+    "casual",
+  ],
+  "5a1b2c3d-b013-4c01-8d01-0123456789ed": [
+    "heat",
+    "summer",
+    "linen",
+    "casual",
+  ],
+  "5a1b2c3d-b014-4c01-8d01-0123456789ee": [
+    "summer",
+    "bag",
+    "tote",
+    "casual",
+  ],
+  "5a1b2c3d-b015-4c01-8d01-0123456789ef": [
+    "sneakers",
+    "summer",
+    "canvas",
+    "walking",
+  ],
 };
 
 export const CATALOGUE: readonly Product[] = CATALOGUE_ROWS.map((row) => ({

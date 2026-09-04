@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AssistantMarkdown } from "@/components/chat/assistant-markdown";
 import { useAssistant } from "@/components/chat/assistant-context";
+import { OutfitCanvas } from "@/components/chat/outfit-canvas";
 import { ProductCarousel } from "@/components/chat/product-carousel";
 import { useSearchMemory } from "@/components/search/search-memory-provider";
 import { TrailBlazes } from "@/components/trail-blazes";
@@ -174,6 +175,22 @@ export function ChatPanel({ onNavigate }: { onNavigate?: () => void }) {
 
                   const alternatives = part.output.alternatives ?? [];
                   const pickCount = part.output.products.length;
+                  const isOutfit =
+                    part.output.query.includes(" + ") ||
+                    (pickCount >= 2 &&
+                      new Set(part.output.products.map((p) => p.category)).size >= 2);
+
+                  if (isOutfit) {
+                    return (
+                      <div key={key} className="flex flex-col gap-2">
+                        <OutfitCanvas
+                          products={part.output.products}
+                          onSelect={onNavigate}
+                        />
+                      </div>
+                    );
+                  }
+
                   const label =
                     pickCount === 1 && alternatives.length > 0
                       ? `Best match for “${part.output.query}”`

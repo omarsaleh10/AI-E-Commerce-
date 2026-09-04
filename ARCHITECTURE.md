@@ -19,13 +19,13 @@ tool calls**. Omar Saleh built it as a portfolio demo
 styled link to that repo. The assistant answers “who made this” as the only
 off-topic exception.
 
-The seed catalogue is **45 products across 7 categories** (including dresses),
-bundled as a TypeScript literal so the storefront works with nothing but a Groq
-key. Each seed row also has **intent tags** (office, rain, wool, …) that are
-stored on the Postgres row, baked into the embedding text, and used by
-in-process rerank. Once Supabase is configured, `/admin` can add, edit, and
-delete rows; those writes re-embed on save when an embedder is available and
-**keep existing tags** on edit. Shopper sign-in is optional (GitHub or an
+The seed catalogue is **60 products across 7 categories** (including dresses,
+tailored atelier coats, and summer linen), bundled as a TypeScript literal so
+the storefront works with nothing but a Groq key. Each seed row also has
+**intent tags** (office, rain, wool, …) that are stored on the Postgres row,
+baked into the embedding text, and used by in-process rerank. Once Supabase is
+configured, `/admin` can add, edit, and delete rows; those writes re-embed on
+save when an embedder is available and **keep existing tags** on edit. Shopper sign-in is optional (GitHub or an
 email magic link via Supabase Auth) and syncs the cart, wishlist, and recent
 searches; guests can still browse, add to cart, and save pieces. `/admin`
 stays a shared password, not a shopper OAuth account. The live site is meant
@@ -225,9 +225,11 @@ src/
       assistant-bubble.tsx        # Client. Floating bottom-right launcher, mounted in layout
       assistant-markdown.tsx      # Client. Streamdown renderer for assistant text
       chat-panel.tsx              # Client. useChat; “Best match” vs “N matches”; tool-call interception
+      outfit-canvas.tsx           # Client. Interactive Look Canvas for outfit tool results (palette harmony, total price, 1-click add look)
       product-carousel.tsx        # Client. Featured pick + “Also consider” row, or equal cards
 
     product/
+      pdp-stylist.tsx             # Client. Context-aware styling concierge card on PDP with prompt chips + ask input
       related-products.tsx        # Server async + skeleton. Stored-vector neighbours (no embedder)
       size-picker.tsx             # Client. XS–XL on the PDP; size travels with the cart line
 
@@ -253,7 +255,7 @@ src/
   lib/
     types.ts                      # SOURCE OF TRUTH: zod schemas for Product, filters, sort
     site.ts                       # SITE_NAME, SITE_TITLE, SITE_DESCRIPTION, GITHUB_URL
-    catalogue.ts                  # 45 seed products + PRODUCT_TAGS + toEmbeddingText()
+    catalogue.ts                  # 60 seed products + PRODUCT_TAGS + toEmbeddingText()
     embeddings.ts                 # embed() / embedAll() / tryEmbedAll(); HF on Vercel, Transformers locally
     intent.ts                     # Colour / category / budget inference; isBrowseQuery(); negated colours
     rerank.ts                     # In-process rerank of 12–24 candidates (colour, budget, tags)
@@ -663,7 +665,7 @@ rows in process:
 - bag/tote queries that are not trail/pack queries: penalise names with
   “pack”, boost “tote”
 
-Do not call rerank on the full 45-row catalogue; `candidateLimit` exists so
+Do not call rerank on the full 60-row catalogue; `candidateLimit` exists so
 the list stays tiny.
 
 Similarity threshold is **0.15** in both SQL and `products.ts` **before**
@@ -814,14 +816,16 @@ so client components can share it.
 - Renders per message part: `text` (user bubbles right, assistant markdown left
   via `<AssistantMarkdown>` / Streamdown, with `isAnimating` only on the last
   message while `status` is `submitted` or `streaming`);
-  `tool-search_products` (trail-blaze wait → `<ProductCarousel>` → error
-  states — a single pick with alternatives is labelled “Best match for …”
-  and shown as a featured tile plus an “Also consider” row; otherwise
-  “N matches” and equal cards; missing `alternatives` on old messages is
-  `[]`); and `tool-update_filters` (filter chips + match count). While
-  `status` is `submitted`, a local `<TrailBlazes>` row says “Thinking…” —
-  the chat form `preventDefault`s, so it does **not** raise the global top
-  bar. Streaming already has its own busy UI.
+  `tool-search_products` (trail-blaze wait → `<OutfitCanvas>` when `isOutfit`
+  is detected [multi-query `+` or multi-category look], featuring role labels,
+  palette harmony swatches, total look price, and one-click "Add Complete Look
+  to Bag"; otherwise `<ProductCarousel>` → error states — a single pick with
+  alternatives is labelled “Best match for …” and shown as a featured tile
+  plus an “Also consider” row; otherwise “N matches” and equal cards; missing
+  `alternatives` on old messages is `[]`); and `tool-update_filters` (filter
+  chips + match count). While `status` is `submitted`, a local `<TrailBlazes>`
+  row says “Thinking…” — the chat form `preventDefault`s, so it does **not**
+  raise the global top bar. Streaming already has its own busy UI.
 - **Tool-call side effects are applied exactly once.** Tool parts replay on
   every render, so applied `toolCallId`s are tracked in a `useRef<Set<string>>`.
 - On an `update_filters` result it calls
@@ -880,10 +884,12 @@ Adding it would make builds depend on the database being reachable at build
 time. The sitemap sidesteps the same problem by generating from `CATALOGUE`
 rather than querying Postgres.
 
-**Streaming:** the product page wraps `<RelatedProducts>` in `<Suspense>` with a
+**Streaming & PDP Stylist:** the product page wraps `<RelatedProducts>` in `<Suspense>` with a
 skeleton fallback. The rail is one SQL round-trip (`match_related_products`);
 the skeleton is still useful on a cold connection. Errors in the rail render
-nothing rather than hanging the page.
+nothing rather than hanging the page. Above it, `<PdpStylist>` embeds an
+interactive concierge card with contextual styling chips and ask bar pre-seeding
+the assistant with garment context in one click.
 
 **Category pages are query strings, not routes.** `/shop?category=jackets`
 rather than `/categories/jackets`, so the nav, the filter rail, and the
@@ -1204,7 +1210,7 @@ Do not treat these as bugs:
 - Size on the PDP is a demo picker, not real inventory. One image per product.
 - No image upload: `/admin` takes an https URL or a path into `public/products`.
 - No reviews, ratings, or stock levels.
-- No pagination. The seed is 45 products; `/admin` can grow the catalogue, and
+- No pagination. The seed is 60 products; `/admin` can grow the catalogue, and
   the shop currently renders the whole result set on one page.
 - No automated CI. `npm run eval:assistant` is a live Groq + retrieval
   benchmark against `localhost:3000`, not a unit-test suite.
@@ -1312,7 +1318,7 @@ Every one of these cost real debugging time.
     preceded by `not` / `no` / `except` / `without`. Rerank also penalises the
     negated colour.
 32. **Do not add a neural reranker or a second Groq call to rank SKUs.** The
-    catalogue is 45 rows. Hybrid RRF + in-process rerank is the whole ranking
+    catalogue is 60 rows. Hybrid RRF + in-process rerank is the whole ranking
     stack. Do not raise `stopWhen` either.
 33. **`ask()` must go through `takePendingPrompt()`.** Setting React state and
     reading it in the same tick under Strict Mode double-sends the hero prompt.
