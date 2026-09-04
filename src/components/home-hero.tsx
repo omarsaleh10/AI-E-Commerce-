@@ -43,7 +43,7 @@ function FabricField({ hostRef }: { hostRef: RefObject<HTMLElement | null> }) {
   const paint = useCallback((time: number) => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || ctx === null) return;
+    if (!canvas || !ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const width = canvas.clientWidth;
@@ -290,7 +290,7 @@ export function HomeHero({
 }) {
   const { ask } = useAssistant();
   const [query, setQuery] = useState("");
-  const [previewQuery, setPreviewQuery] = useState(DEFAULT_HERO_QUERY);
+  const [previewQuery, setPreviewQuery] = useState<string>(DEFAULT_HERO_QUERY);
   const [pick, setPick] = useState<Product | null>(initialPick);
   const [alternatives, setAlternatives] = useState(initialAlternatives);
   const [loading, setLoading] = useState(false);
