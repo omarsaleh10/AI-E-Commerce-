@@ -184,7 +184,8 @@ src/
       page.tsx                    # Password-gated catalogue editor (dynamic, noindex)
       loading.tsx                 # Trail-blaze wait
       actions.ts                  # Server actions: sign in/out + product create/update/delete
-    api/chat/route.ts             # POST handler: streamText + the two AI tools, maxDuration 60
+    api/chat/route.ts             # POST handler: streamText + 4 AI tools + live shopper context, maxDuration 60
+    api/products/route.ts         # GET: cached category listing for lazy OutfitCanvas piece swapping
     api/search/route.ts           # GET: cached live suggestions; ?fresh=1 skips cache
 
   components/
@@ -204,9 +205,10 @@ src/
 
     cart/
       cart-provider.tsx           # Client. Context + useReducer; guest localStorage, signed-in Postgres
-      cart-sheet.tsx              # Client. Drawer, line items, subtotal, checkout stub
-      add-to-cart-button.tsx      # Client. Icon-only quick-add for grid tiles
-      add-to-cart-form.tsx        # Client. Quantity stepper + add button for the PDP
+      cart-sheet.tsx              # Client. Drawer, line items, subtotal, opens Boutique Receipt modal
+      checkout-receipt-dialog.tsx # Client. Editorial thermal-receipt demo checkout modal + portfolio links
+      add-to-cart-button.tsx      # Client. Icon-only quick-add for mobile grid tiles
+      add-to-cart-form.tsx        # Client. Size picker + size finder + quantity stepper + sticky mobile bar
 
     auth/
       login-form.tsx              # Client. GitHub button + magic-link field
@@ -219,19 +221,26 @@ src/
       product-table.tsx           # Client. Row list with edit link and two-step delete
 
     chat/
-      assistant-context.tsx       # Client. Open/close + ask() / takePendingPrompt() (Strict Mode safe)
-      assistant-sheet.tsx         # Client. The slide-over shell (mounted once in layout)
+      assistant-context.tsx       # Client. Open/close + ask() / takePendingPrompt() + active PDP viewingProduct
+      assistant-sheet.tsx         # Client. Slide-over shell with width toggle & reset (mounted once in layout)
       assistant-trigger.tsx       # Client. AssistantIconTrigger (navbar) + AssistantButton (CTA)
       assistant-bubble.tsx        # Client. Floating bottom-right launcher, mounted in layout
       assistant-markdown.tsx      # Client. Streamdown renderer for assistant text
-      chat-panel.tsx              # Client. useChat; “Best match” vs “N matches”; tool-call interception
-      outfit-canvas.tsx           # Client. Interactive Look Canvas for outfit tool results (palette harmony, total price, 1-click add look)
-      product-carousel.tsx        # Client. Featured pick + “Also consider” row, or equal cards
+      chat-panel.tsx              # Client. useChat; session persistence, stop, style memory, follow-ups, tool UI
+      compare-card.tsx            # Client. Side-by-side comparison matrix for compare_products tool
+      cart-action-card.tsx        # Client. Inline bag mutation confirmation + Undo for manage_cart tool
+      outfit-canvas.tsx           # Client. Interactive Look Canvas (live piece swapper, inline sizes, save look, 1-click add)
+      product-carousel.tsx        # Client. Featured pick + “Also consider” row with inline quick-add & wishlist
 
     product/
+      pdp-context-bridge.tsx      # Client. Registers active PDP product with AssistantProvider while mounted
       pdp-stylist.tsx             # Client. Context-aware styling concierge card on PDP with prompt chips + ask input
+      product-gallery.tsx         # Client. Pointer-follow hover zoom + studio fullscreen lightbox
+      quick-size-bar.tsx          # Client. Desktop hover quick-size add bar for ProductCard
+      quick-view-dialog.tsx       # Client. Split-layout quick-view preview modal for ProductCard
       related-products.tsx        # Server async + skeleton. Stored-vector neighbours (no embedder)
-      size-picker.tsx             # Client. XS–XL on the PDP; size travels with the cart line
+      size-finder-dialog.tsx      # Client. Interactive measurement & fit slider dialog recommending a size
+      size-picker.tsx             # Client. XS–XL / 7–12 on the PDP; size travels with the cart line
 
     shop/
       filter-rail.tsx             # Client. FilterRail + ActiveFilterChips (facets and q)
@@ -249,8 +258,8 @@ src/
       wishlist-sheet.tsx          # Client. Saved-pieces drawer
 
     ui/                           # shadcn/ui generated primitives (Base UI based)
-      button, sheet, badge, separator, skeleton, sonner, scroll-area, dialog, input   # in use
-      card, dropdown-menu, slider, tabs                               # installed, currently unused
+      button, sheet, badge, separator, skeleton, sonner, scroll-area, dialog, input, slider   # in use
+      card, dropdown-menu, tabs                                                               # installed, currently unused
 
   lib/
     types.ts                      # SOURCE OF TRUTH: zod schemas for Product, filters, sort

@@ -10,23 +10,28 @@ import {
   type ReactNode,
 } from "react";
 
+import { type Product } from "@/lib/types";
+
 type AssistantValue = {
   open: boolean;
   setOpen: (open: boolean) => void;
   pendingPrompt: string | null;
   ask: (text?: string) => void;
   takePendingPrompt: () => string | null;
+  viewingProduct: Product | null;
+  setViewingProduct: (product: Product | null) => void;
 };
 
 const AssistantContext = createContext<AssistantValue | null>(null);
 
 /**
  * The assistant panel is mounted once in the root layout, so its open state
- * lives in context and any button on any page can raise it.
+ * and active PDP context live here and any page can raise or inform it.
  */
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [viewingProduct, setViewingProduct] = useState<Product | null>(null);
   const pendingRef = useRef<string | null>(null);
 
   const ask = useCallback((text?: string) => {
@@ -47,8 +52,16 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ open, setOpen, pendingPrompt, ask, takePendingPrompt }),
-    [open, pendingPrompt, ask, takePendingPrompt],
+    () => ({
+      open,
+      setOpen,
+      pendingPrompt,
+      ask,
+      takePendingPrompt,
+      viewingProduct,
+      setViewingProduct,
+    }),
+    [open, pendingPrompt, ask, takePendingPrompt, viewingProduct],
   );
 
   return (

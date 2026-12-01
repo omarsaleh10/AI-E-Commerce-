@@ -69,6 +69,7 @@ const groqEnvSchema = z.object({
   // Groq decommissioned the Llama 3.x chat models; check
   // https://console.groq.com/docs/models for what your key can reach.
   GROQ_MODEL: z.string().min(1).default("openai/gpt-oss-120b"),
+  GROQ_FALLBACK_MODEL: z.string().min(1).default("openai/gpt-oss-20b"),
 });
 
 export type SupabaseEnv = z.infer<typeof supabaseEnvSchema>;

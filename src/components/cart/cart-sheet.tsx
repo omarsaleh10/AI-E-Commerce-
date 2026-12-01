@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useCart } from "@/components/cart/cart-provider";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { CheckoutReceiptDialog } from "@/components/cart/checkout-receipt-dialog";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -16,7 +17,6 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { formatPrice } from "@/lib/format";
-import { GITHUB_URL } from "@/lib/site";
 import { cartLineKey } from "@/lib/sizes";
 import { toSlug } from "@/lib/slug";
 import { getPublicSupabaseEnv } from "@/lib/supabase/public-env";
@@ -26,6 +26,7 @@ const FREE_SHIPPING_THRESHOLD = 150;
 export function CartSheet() {
   const { lines, count, subtotal, synced, setQuantity, remove } = useCart();
   const [open, setOpen] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const authAvailable = getPublicSupabaseEnv() !== null;
 
   const remaining = FREE_SHIPPING_THRESHOLD - subtotal;
@@ -216,18 +217,22 @@ export function CartSheet() {
                 </span>
               </div>
 
-              <a
-                href={GITHUB_URL}
-                target="_blank"
-                rel="noreferrer"
-                className={buttonVariants({ className: "h-11 w-full text-sm" })}
+              <Button
+                type="button"
+                onClick={() => setReceiptOpen(true)}
+                className="h-11 w-full text-sm"
               >
-                Checkout is a demo. Hire me instead.
-              </a>
+                Review demo receipt
+              </Button>
             </div>
           </>
         )}
       </SheetContent>
+      <CheckoutReceiptDialog
+        open={receiptOpen}
+        onOpenChange={setReceiptOpen}
+        onComplete={() => setOpen(false)}
+      />
     </Sheet>
   );
 }

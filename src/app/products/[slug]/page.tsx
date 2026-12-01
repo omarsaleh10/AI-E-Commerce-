@@ -1,12 +1,13 @@
 import { RotateCcw, Truck, Wrench } from "lucide-react";
 import { type Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { AddToCartForm } from "@/components/cart/add-to-cart-form";
+import { PdpContextBridge } from "@/components/product/pdp-context-bridge";
 import { PdpStylist } from "@/components/product/pdp-stylist";
+import { ProductGallery } from "@/components/product/product-gallery";
 import {
   RelatedProducts,
   RelatedProductsSkeleton,
@@ -60,6 +61,8 @@ export default async function ProductPage({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+      <PdpContextBridge product={product} />
+
       <nav aria-label="Breadcrumb" className="mb-8 text-xs text-muted-foreground">
         <ol className="flex flex-wrap items-center gap-1.5">
           <li>
@@ -82,16 +85,7 @@ export default async function ProductPage({
       </nav>
 
       <div className="grid gap-10 lg:grid-cols-2 lg:gap-16">
-        <div className="relative aspect-4/5 overflow-hidden rounded-2xl bg-sand">
-          <Image
-            src={product.image_url}
-            alt={product.name}
-            fill
-            priority
-            sizes="(min-width: 1024px) 50vw, 100vw"
-            className="object-cover"
-          />
-        </div>
+        <ProductGallery name={product.name} imageUrl={product.image_url} />
 
         <div className="flex flex-col gap-7 lg:py-6">
           <div className="space-y-3">
@@ -104,7 +98,7 @@ export default async function ProductPage({
             <h1 className="font-display text-3xl font-semibold sm:text-4xl">
               {product.name}
             </h1>
-            <p className="text-2xl tabular-nums">
+            <p className="font-mono text-2xl tabular-nums">
               {formatPrice(product.price)}
             </p>
           </div>
@@ -112,6 +106,20 @@ export default async function ProductPage({
           <p className="text-[0.95rem] leading-relaxed text-muted-foreground">
             {product.description}
           </p>
+
+          {product.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5" aria-label="Product attributes">
+              {product.tags.map((tag) => (
+                <Link
+                  key={tag}
+                  href={`/shop?q=${encodeURIComponent(tag)}`}
+                  className="rounded-full border bg-background px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+                >
+                  {tag}
+                </Link>
+              ))}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2.5">

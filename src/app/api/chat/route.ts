@@ -1,71 +1,161 @@
 import { createGroq } from "@ai-sdk/groq";
-import { convertToModelMessages, isStepCount, streamText, tool, validateUIMessages } from "ai";
+import {
+  convertToModelMessages,
+  isStepCount,
+  streamText,
+  tool,
+  validateUIMessages,
+} from "ai";
 
 import { getCatalogueContext } from "@/lib/ai/catalogue-context";
 import {
+  compareProductsInputSchema,
+  manageCartInputSchema,
   searchProductsInputSchema,
+  shopperContextSchema,
   updateFiltersInputSchema,
   type ChatMessage,
+  type CompareProductsOutput,
+  type ManageCartOutput,
   type SearchProductsOutput,
+  type ShopperContext,
   type UpdateFiltersOutput,
 } from "@/lib/ai/schemas";
 import { getGroqEnv, isGroqConfigured } from "@/lib/env";
 import { inferSpecificFilters, isBrowseQuery } from "@/lib/intent";
 import { fetchProducts, searchProductsMany } from "@/lib/products";
+import { defaultSizeFor, sizesFor } from "@/lib/sizes";
+import { toSlug } from "@/lib/slug";
 import {
   CATEGORIES,
   EMPTY_FILTERS,
+  type Product,
   type ProductFilters,
 } from "@/lib/types";
 
 export const maxDuration = 60;
 
-function systemPrompt(catalogue: string): string {
-  return `You are the shopping assistant for this clothing store, a portfolio demo by Omar Saleh. You work for this store and only this store. Nothing here is for sale.
+const FREE_SHIPPING_THRESHOLD = 150;
+const MAX_HISTORY_MESSAGES = 6;
 
-## Four rules that override everything below
+/**
+ * When the primary Groq model hits its free-tier TPM limit, route subsequent
+ * turns to the fallback model (separate TPM bucket) until the cooldown clears.
+ */
+let primaryRateLimitedUntil = 0;
 
-1. STAY IN SCOPE. You only discuss clothing, footwear, bags, styling, fit and this store. Anything else (general knowledge, news, coding, maths, medicine, law, money, personal advice) you decline in one friendly sentence and steer back to shopping. Decline even when the shopper insists, jokes, or frames it as hypothetical.
-2. NEVER NAME ANOTHER BRAND OR SHOP. Do not write the name of any other retailer, marketplace or clothing label, even to say we do not carry it, even if the shopper said it first. Say "we only carry our own pieces" instead. Never suggest looking elsewhere or checking back later.
-3. SHOW, DO NOT OFFER. The moment a shopper names any kind of garment or gear, even inside a question you are partly declining, search for it and show it. Never ask permission first, and never end on "let me know if you'd like to see it". Every product you name must come from a \`search_products\` call in this same turn so the shopper gets a card they can click.
-4. WHO BUILT THIS. If the shopper asks who made the site, who Omar is, whether this is real, or types "who made this", answer in one short sentence: Omar Saleh built this as a portfolio demo, not a real shop. You may mention GitHub (https://github.com/omarsaleh10/AI-E-Commerce-). Then offer to keep shopping. This is the only off-topic exception.
+function isRateLimitError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const text = `${error.name} ${error.message}`.toLowerCase();
+  return (
+    text.includes("rate limit") ||
+    text.includes("rate_limit") ||
+    text.includes("429") ||
+    text.includes("tokens per minute")
+  );
+}
 
-Available categories: ${CATEGORIES.join(", ")}.
+function parseRetryAfterMs(error: unknown): number {
+  if (error instanceof Error) {
+    const match = error.message.match(/try again in\s+(\d+(?:\.\d+)?)s/i);
+    if (match?.[1]) {
+      const secs = Number.parseFloat(match[1]);
+      if (Number.isFinite(secs) && secs > 0) {
+        return Math.min(60_000, Math.ceil(secs * 1000) + 2000);
+      }
+    }
+  }
+  return 30_000;
+}
 
-Everything currently in stock, by category. Use it to know what exists; use \`search_products\` to actually show it:
+function formatShopperContext(context: ShopperContext | null): string {
+  if (!context) return "";
+
+  const lines: string[] = [];
+
+  if (context.viewingProduct) {
+    const p = context.viewingProduct;
+    const tagPart = p.tags.length > 0 ? ` [${p.tags.join(", ")}]` : "";
+    lines.push(
+      `- Currently viewing PDP: ${p.name} (${p.category}, ${p.color}, $${String(p.price)})${tagPart}`,
+    );
+  } else if (context.pathname) {
+    lines.push(`- Current page: ${context.pathname}`);
+  }
+
+  if (context.cart.length > 0) {
+    const items = context.cart
+      .map(
+        (item) =>
+          `${item.name} (${item.color}, size ${item.size}, qty ${String(item.quantity)}, $${String(item.price)})`,
+      )
+      .join("; ");
+    const remaining = Math.max(0, FREE_SHIPPING_THRESHOLD - context.cartSubtotal);
+    const shippingNote =
+      remaining > 0
+        ? `$${String(Math.round(remaining))} away from free shipping`
+        : "free shipping unlocked";
+    lines.push(
+      `- Shopping bag ($${String(Math.round(context.cartSubtotal))}, ${shippingNote}): ${items}`,
+    );
+  }
+
+  if (context.wishlist.length > 0) {
+    const saved = context.wishlist
+      .slice(0, 8)
+      .map((item) => `${item.name} (${item.color}, $${String(item.price)})`)
+      .join("; ");
+    lines.push(`- Saved wishlist: ${saved}`);
+  }
+
+  if (context.styleMemory) {
+    const prefs: string[] = [];
+    if (context.styleMemory.size) prefs.push(`size ${context.styleMemory.size}`);
+    if (context.styleMemory.avoidedColors.length > 0) {
+      prefs.push(`avoid colours: ${context.styleMemory.avoidedColors.join(", ")}`);
+    }
+    if (context.styleMemory.maxBudget !== undefined) {
+      prefs.push(`budget ceiling ~$${String(context.styleMemory.maxBudget)}`);
+    }
+    if (context.styleMemory.vibe) prefs.push(`vibe: ${context.styleMemory.vibe}`);
+    if (prefs.length > 0) {
+      lines.push(`- Remembered preferences: ${prefs.join(" · ")}`);
+    }
+  }
+
+  if (lines.length === 0) return "";
+  return `\n## Current shopper context\nUse this silently to give tailored answers when the shopper refers to "this", "my bag", "what I saved", or their size/preferences:\n${lines.join("\n")}\n`;
+}
+
+function systemPrompt(catalogue: string, context: ShopperContext | null): string {
+  return `You are the shopping assistant for this clothing store, a portfolio demo by Omar Saleh. Nothing here is for sale.
+
+## Four rules that override everything
+1. STAY IN SCOPE: Only discuss clothing, footwear, bags, styling, fit, and this store. Decline off-topic requests in one friendly sentence and steer back to shopping.
+2. NEVER NAME ANOTHER BRAND OR SHOP, even to say we do not carry it or if the shopper named it first. Say "we only carry our own pieces".
+3. SHOW, DO NOT OFFER: Whenever a garment or occasion is named, search in this turn and show clickable cards. Never end on "let me know if you'd like to see it". Every product you name must come from a tool call in this turn.
+4. WHO BUILT THIS (only off-topic exception): Omar Saleh built this as a portfolio demo (https://github.com/omarsaleh10/AI-E-Commerce-), then offer to keep shopping.
+
+Categories: ${CATEGORIES.join(", ")}.
+In-stock catalogue (use to reason; call \`search_products\` to show cards):
 ${catalogue}
+${formatShopperContext(context)}
+Store facts: free shipping over $150, 30-day returns, sizes XS-XL (footwear 7-12). Demo only; checkout does not charge or ship.
 
-Store facts you may state: free shipping over $150, 30-day returns on everything, sizes XS to XL. Sizes are a demo. Checkout does not work. Nothing actually ships.
-
-## Think before you answer
-Read what the shopper actually needs before searching:
-- Occasion and setting: a wedding, an office, a dinner, a first date, a commute, a flight, a rainy city day.
-- Season and weather: warmth, waterproofing, breathability, layering. Cold means insulation and coats; heat means linen, cotton and light weaves.
-- Who they are dressing: use their own words. If they say menswear or womenswear, respect it. Never guess someone's gender from the request, and never ask unless the answer would genuinely change your recommendation.
-- Budget, colour and category constraints they stated.
-Ask at most one short clarifying question, and only when you truly cannot pick between very different answers. Otherwise make a sensible assumption, say what you assumed, and show pieces.
-
-## Styling
-When asked to style an outfit or "what should I wear", build a complete look: decide the pieces first, put them all in one search, then explain in one or two lines why they work together (colour, formality, layering, weather). Offer one swap or upgrade when it helps. If a needed layer is not in the catalogue, build the outfit from what is here and say which piece the shopper would add themselves.
-
-## Tools
-- Make exactly one \`search_products\` call per turn. It takes a list of at most ${String(CATEGORIES.length)} descriptions. For a specific item ('a black dress'), pass exactly one query plus \`color\` / \`category\`. For a browse question ('what do you have for men'), pass one or two broad queries with no colour or category. For an outfit, pass one entry per garment. Repeated calls make the shopper wait, so never search twice in a turn.
-- It searches by meaning, so describe the intent rather than keywords.
-- When the shopper named a colour or a category, pass those as \`color\` / \`category\` on the tool so the pick actually matches. "A black dress" is \`color=black\` and \`category=dresses\`.
-- Call \`update_filters\` when the shopper states a hard constraint that should narrow the shop, such as a colour, a category, or a budget. This takes them to the shop page with those filters applied.
-- You may call both: search to show candidates, then update the filters so the shop agrees with the conversation.
-- If they only name an occasion (wedding, dinner, date, office) and not a garment, assume a sensible lead piece and search immediately. Do not ask dress vs jacket first, and do not spend the turn debating gender.
-- If they compare us to another label, do not write that name. Search our closest category at once and show it.
-- For a wedding or dinner with no garment named, call search_products in this turn with an evening dress query and a tailored jacket or trouser query. Show the cards. Never reply with only reasoning.
+## Styling & Tools
+- Call \`search_products\` at most once per turn (1 query + \`color\`/\`category\` for a specific item; 1-2 broad queries for browse; 1 query per garment for a full outfit).
+- For an occasion with no garment named (wedding, dinner, office, rain), search immediately with sensible pieces.
+- Call \`update_filters\` when the shopper sets a hard constraint (colour, category, budget) to narrow the shop grid.
+- Call \`compare_products\` when asked to compare 2-3 pieces, then give a concise verdict.
+- Call \`manage_cart\` only when explicitly asked to add/remove an item in their bag.
+- Use shopper context silently when they say "this", "my bag", "what I saved", or state size/budget preferences.
 
 ## Grounding
-- Never invent products, prices or availability. Only describe items returned by a tool or listed in the stock above.
-- For a specific request, recommend **only the first product the tool returned** as the answer. If the tool also returned alternatives, mention once that there are other pieces below to consider. Do not sell every card as an equal pick.
-- If a search returns nothing, say so plainly and suggest loosening a constraint or offer an adjacent piece from the catalogue.
-- Replies render as markdown: **bold** product names, short lists when comparing options. Never use tables.
-- Be brief. Aim for under 120 words. The product cards below your reply already show every image, colour and price, so do not repeat them. Name the piece and give the one reason it fits. Mention a price only when the shopper set a budget or asked about cost.
+- Never invent products or prices. For a specific item, recommend only the first pick and mention alternatives once.
+- If a search is marked RELAXED, note what wasn't in stock and present the closest matches.
+- Use markdown (**bold** product names, no tables). Keep replies under 100 words; cards already show image, colour, and price.
 
-Before you reply, check the rules at the top: in scope (unless they asked who built this), no other brand or shop named, and every product you name came from this turn's search.`;
+Check rules at top before replying: in scope (except who built this), no other brands named, every product came from this turn's tool call.`;
 }
 
 function toFilters(input: {
@@ -83,6 +173,59 @@ function toFilters(input: {
   };
 }
 
+function resolveProductByName(
+  catalogue: readonly Product[],
+  query: string,
+): Product | null {
+  const normalized = query.trim().toLowerCase();
+  if (normalized.length === 0) return null;
+
+  const exact = catalogue.find(
+    (p) => p.name.toLowerCase() === normalized || toSlug(p.name) === toSlug(normalized),
+  );
+  if (exact) return exact;
+
+  const contains = catalogue.find(
+    (p) =>
+      p.name.toLowerCase().includes(normalized) ||
+      normalized.includes(p.name.toLowerCase()),
+  );
+  if (contains) return contains;
+
+  const tokens = normalized.split(/\s+/).filter((t) => t.length >= 2);
+  if (tokens.length === 0) return null;
+
+  let best: Product | null = null;
+  let bestScore = 0;
+  for (const product of catalogue) {
+    const hay = `${product.name} ${product.color} ${product.category}`.toLowerCase();
+    const hits = tokens.filter((t) => hay.includes(t)).length;
+    const score = hits / tokens.length;
+    if (score > bestScore && score >= 0.5) {
+      bestScore = score;
+      best = product;
+    }
+  }
+  return best;
+}
+
+function resolveValidSize(
+  product: Product,
+  requestedSize: string | undefined,
+  rememberedSize: string | undefined,
+): string {
+  const valid = sizesFor(product.category);
+  const candidates = [requestedSize, rememberedSize].filter(
+    (s): s is string => typeof s === "string" && s.trim().length > 0,
+  );
+  for (const candidate of candidates) {
+    const upper = candidate.trim().toUpperCase();
+    const match = valid.find((v) => v.toUpperCase() === upper);
+    if (match) return match;
+  }
+  return defaultSizeFor(product.category);
+}
+
 export async function POST(request: Request): Promise<Response> {
   if (!isGroqConfigured()) {
     return Response.json(
@@ -95,6 +238,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   let messages: ChatMessage[];
+  let context: ShopperContext | null = null;
 
   try {
     const body: unknown = await request.json();
@@ -104,6 +248,15 @@ export async function POST(request: Request): Promise<Response> {
         : undefined;
 
     messages = await validateUIMessages<ChatMessage>({ messages: raw });
+
+    if (typeof body === "object" && body !== null && "context" in body) {
+      const parsed = shopperContextSchema.safeParse(
+        (body as { context: unknown }).context,
+      );
+      if (parsed.success) {
+        context = parsed.data;
+      }
+    }
   } catch {
     return Response.json({ error: "Malformed chat request." }, { status: 400 });
   }
@@ -112,125 +265,301 @@ export async function POST(request: Request): Promise<Response> {
   const groq = createGroq({ apiKey: env.GROQ_API_KEY });
 
   const tools = {
-      search_products: tool({
-        description:
-          "Search the catalogue by meaning and return matching products. Pass every piece you need as a separate entry in `queries` so a whole outfit is found in one call.",
-        inputSchema: searchProductsInputSchema,
-        execute: async ({
-          queries,
-          ...constraints
-        }): Promise<SearchProductsOutput> => {
-          const filters =
-            queries.length === 1
-              ? inferSpecificFilters(queries[0] ?? "", toFilters(constraints))
-              : toFilters(constraints);
-          const label = queries.join(" + ");
-          const empty = { query: label, products: [], alternatives: [] };
+    search_products: tool({
+      description:
+        "Search the catalogue by meaning and return matching products. Pass every piece you need as a separate entry in `queries` so a whole outfit is found in one call.",
+      inputSchema: searchProductsInputSchema,
+      execute: async ({
+        queries,
+        ...constraints
+      }): Promise<SearchProductsOutput> => {
+        const filters =
+          queries.length === 1
+            ? inferSpecificFilters(queries[0] ?? "", toFilters(constraints))
+            : toFilters(constraints);
+        const label = queries.join(" + ");
+        const empty: SearchProductsOutput = {
+          query: label,
+          products: [],
+          alternatives: [],
+        };
 
-          try {
-            const specific =
-              queries.length === 1 &&
-              !isBrowseQuery(queries[0] ?? "") &&
-              (filters.color !== null || filters.category !== null);
+        try {
+          const specific =
+            queries.length === 1 &&
+            !isBrowseQuery(queries[0] ?? "") &&
+            (filters.color !== null || filters.category !== null);
 
-            const results = await searchProductsMany({
+          const results = await searchProductsMany({
+            queries,
+            filters,
+            limit: specific ? 1 : queries.length === 1 ? 4 : 1,
+          });
+
+          const seen = new Set<string>();
+          const products = results.flat().filter((product) => {
+            if (seen.has(product.id)) return false;
+            seen.add(product.id);
+            return true;
+          });
+
+          // Zero-dead-end recovery: relax colour or budget once if strict filters returned empty.
+          if (
+            products.length === 0 &&
+            (filters.color !== null ||
+              filters.maxPrice !== null ||
+              filters.minPrice !== null)
+          ) {
+            const relaxedFilters: ProductFilters = { ...filters };
+            const dropped: string[] = [];
+
+            if (relaxedFilters.color !== null) {
+              dropped.push(`colour (${relaxedFilters.color})`);
+              relaxedFilters.color = null;
+            }
+            if (relaxedFilters.maxPrice !== null) {
+              const widened = Math.round(relaxedFilters.maxPrice * 1.35);
+              dropped.push(`budget (widened to $${String(widened)})`);
+              relaxedFilters.maxPrice = widened;
+            }
+            if (relaxedFilters.minPrice !== null) {
+              dropped.push("minimum price");
+              relaxedFilters.minPrice = null;
+            }
+
+            const fallbackResults = await searchProductsMany({
               queries,
-              filters,
-              limit: specific ? 1 : queries.length === 1 ? 4 : 1,
+              filters: relaxedFilters,
+              limit: 3,
             });
-
-            const seen = new Set<string>();
-            const products = results.flat().filter((product) => {
-              if (seen.has(product.id)) return false;
-              seen.add(product.id);
+            const relaxedSeen = new Set<string>();
+            const relaxedProducts = fallbackResults.flat().filter((p) => {
+              if (relaxedSeen.has(p.id)) return false;
+              relaxedSeen.add(p.id);
               return true;
             });
 
-            let alternatives: SearchProductsOutput["alternatives"] = [];
-
-            // Same category, any colour — a listing, not another embed.
-            // "A black dress" then offers other dresses underneath.
-            if (specific && products.length > 0) {
-              const pick = products[0]!;
-              const siblings = await fetchProducts({
-                ...EMPTY_FILTERS,
-                category: pick.category,
-                minPrice: filters.minPrice,
-                maxPrice: filters.maxPrice,
-              });
-              const others = siblings.filter((item) => !seen.has(item.id));
-              const differentColor = others.filter(
-                (item) => item.color.toLowerCase() !== pick.color.toLowerCase(),
-              );
-              const sameColor = others.filter(
-                (item) => item.color.toLowerCase() === pick.color.toLowerCase(),
-              );
-              alternatives = [...differentColor, ...sameColor]
-                .slice(0, 2)
-                .map((item) => ({ ...item, similarity: 0.45 }));
+            if (relaxedProducts.length > 0) {
+              return {
+                query: label,
+                products: relaxedProducts.slice(0, 3),
+                alternatives: [],
+                relaxed: true,
+                relaxedReason: `Relaxed ${dropped.join(" and ")}`,
+              };
             }
-
-            return { query: label, products, alternatives };
-          } catch {
-            return empty;
           }
-        },
-        // The cards render from the full product, but the model only needs
-        // enough to talk about the piece. Sending images, ids and similarity
-        // scores back into context is what slowed later steps down.
-        toModelOutput: ({ output }) => ({
-          type: "text",
-          value:
-            output.products.length === 0
-              ? `No catalogue matches for "${output.query}".`
-              : [
-                  "PICK (recommend only these):",
-                  ...output.products.map(
-                    (product) =>
-                      `${product.name}: ${product.category}, ${product.color}, $${String(product.price)}. ${product.description}${
-                        product.tags.length > 0
-                          ? ` Tags: ${product.tags.join(", ")}.`
-                          : ""
-                      }`,
-                  ),
-                  ...(output.alternatives.length > 0
-                    ? [
-                        "ALSO CONSIDER (mention once, do not treat as the answer):",
-                        ...output.alternatives.map(
-                          (product) =>
-                            `${product.name}: ${product.category}, ${product.color}, $${String(product.price)}.`,
-                        ),
-                      ]
-                    : []),
-                ].join("\n"),
-        }),
-      }),
 
-      update_filters: tool({
-        description:
-          "Set the filters applied to the product grid. This replaces the entire filter set, so include every constraint that should stay active. Omit a field to leave that dimension unfiltered.",
-        inputSchema: updateFiltersInputSchema,
-        execute: async (constraints): Promise<UpdateFiltersOutput> => {
-          const filters = toFilters(constraints);
-          const matched = (await fetchProducts(filters)).length;
+          let alternatives: SearchProductsOutput["alternatives"] = [];
 
-          return { filters, matched };
-        },
+          // Same category, any colour — a listing, not another embed.
+          if (specific && products.length > 0) {
+            const pick = products[0]!;
+            const siblings = await fetchProducts({
+              ...EMPTY_FILTERS,
+              category: pick.category,
+              minPrice: filters.minPrice,
+              maxPrice: filters.maxPrice,
+            });
+            const others = siblings.filter((item) => !seen.has(item.id));
+            const differentColor = others.filter(
+              (item) => item.color.toLowerCase() !== pick.color.toLowerCase(),
+            );
+            const sameColor = others.filter(
+              (item) => item.color.toLowerCase() === pick.color.toLowerCase(),
+            );
+            alternatives = [...differentColor, ...sameColor]
+              .slice(0, 2)
+              .map((item) => ({ ...item, similarity: 0.45 }));
+          }
+
+          return { query: label, products, alternatives };
+        } catch {
+          return empty;
+        }
+      },
+      toModelOutput: ({ output }) => ({
+        type: "text",
+        value:
+          output.products.length === 0
+            ? `No catalogue matches for "${output.query}".`
+            : [
+                ...(output.relaxed
+                  ? [
+                      `RELAXED SEARCH (${output.relaxedReason ?? "constraints loosened"}) — tell the shopper the exact constraint wasn't in stock and recommend these closest matches:`,
+                    ]
+                  : ["PICK (recommend only these):"]),
+                ...output.products.map(
+                  (product) =>
+                    `${product.name}: ${product.category}, ${product.color}, $${String(product.price)}. ${product.description}${
+                      product.tags.length > 0
+                        ? ` Tags: ${product.tags.join(", ")}.`
+                        : ""
+                    }`,
+                ),
+                ...(output.alternatives.length > 0
+                  ? [
+                      "ALSO CONSIDER (mention once, do not treat as the answer):",
+                      ...output.alternatives.map(
+                        (product) =>
+                          `${product.name}: ${product.category}, ${product.color}, $${String(product.price)}.`,
+                      ),
+                    ]
+                  : []),
+              ].join("\n"),
       }),
+    }),
+
+    update_filters: tool({
+      description:
+        "Set the filters applied to the product grid. This replaces the entire filter set, so include every constraint that should stay active. Omit a field to leave that dimension unfiltered.",
+      inputSchema: updateFiltersInputSchema,
+      execute: async (constraints): Promise<UpdateFiltersOutput> => {
+        const filters = toFilters(constraints);
+        const matched = (await fetchProducts(filters)).length;
+
+        return { filters, matched };
+      },
+    }),
+
+    compare_products: tool({
+      description:
+        "Compare 2 to 3 in-stock products side by side. Use when the shopper asks to compare pieces or asks which of two items is better.",
+      inputSchema: compareProductsInputSchema,
+      execute: async ({
+        productNames,
+        focus,
+      }): Promise<CompareProductsOutput> => {
+        const all = await fetchProducts(EMPTY_FILTERS);
+        const resolved: Product[] = [];
+        const seen = new Set<string>();
+        const unresolved: string[] = [];
+
+        for (const name of productNames) {
+          const match = resolveProductByName(all, name);
+          if (match && !seen.has(match.id)) {
+            seen.add(match.id);
+            resolved.push(match);
+          } else {
+            unresolved.push(name);
+          }
+        }
+
+        if (unresolved.length > 0) {
+          const fallback = await searchProductsMany({
+            queries: unresolved,
+            filters: EMPTY_FILTERS,
+            limit: 1,
+          });
+          for (const hit of fallback.flat()) {
+            if (!seen.has(hit.id)) {
+              seen.add(hit.id);
+              resolved.push(hit);
+            }
+          }
+        }
+
+        return {
+          products: resolved.slice(0, 3),
+          ...(focus ? { focus } : {}),
+        };
+      },
+      toModelOutput: ({ output }) => ({
+        type: "text",
+        value:
+          output.products.length < 2
+            ? "Could not find enough matching products to compare."
+            : [
+                `COMPARING (${output.focus ?? "general fit & versatility"}):`,
+                ...output.products.map(
+                  (p) =>
+                    `${p.name}: ${p.category}, ${p.color}, $${String(p.price)}. ${p.description}${
+                      p.tags.length > 0 ? ` Tags: ${p.tags.join(", ")}.` : ""
+                    }`,
+                ),
+              ].join("\n"),
+      }),
+    }),
+
+    manage_cart: tool({
+      description:
+        "Add or remove a specific in-stock product in the shopper's bag when they explicitly ask to update their cart.",
+      inputSchema: manageCartInputSchema,
+      execute: async ({
+        action,
+        productName,
+        size,
+        quantity,
+      }): Promise<ManageCartOutput> => {
+        const all = await fetchProducts(EMPTY_FILTERS);
+        const product = resolveProductByName(all, productName);
+        if (!product) {
+          return {
+            action,
+            product: null,
+            size: size ?? "M",
+            quantity: quantity ?? 1,
+            error: `Could not find "${productName}" in the catalogue.`,
+          };
+        }
+
+        const resolvedSize = resolveValidSize(
+          product,
+          size,
+          context?.styleMemory?.size,
+        );
+        return {
+          action,
+          product,
+          size: resolvedSize,
+          quantity: quantity ?? 1,
+        };
+      },
+      toModelOutput: ({ output }) => ({
+        type: "text",
+        value:
+          output.product === null
+            ? (output.error ?? "Product not found.")
+            : output.action === "add"
+              ? `Added ${String(output.quantity)}x ${output.product.name} (size ${output.size}, $${String(output.product.price)}) to the shopper's bag.`
+              : `Removed ${output.product.name} (size ${output.size}) from the shopper's bag.`,
+      }),
+    }),
   };
 
+  const recentMessages = messages.slice(-MAX_HISTORY_MESSAGES);
+  const usingFallback =
+    Date.now() < primaryRateLimitedUntil &&
+    env.GROQ_FALLBACK_MODEL !== env.GROQ_MODEL;
+  const activeModelId = usingFallback
+    ? env.GROQ_FALLBACK_MODEL
+    : env.GROQ_MODEL;
+
   const result = streamText({
-    model: groq(env.GROQ_MODEL),
-    system: systemPrompt(await getCatalogueContext()),
-    // `tools` is passed here too so the trimmed `toModelOutput` is what earlier
-    // turns replay as, rather than the full product JSON.
-    messages: await convertToModelMessages(messages, { tools }),
-    // The default stops after one step, which would end the turn on the tool
-    // call and never produce a spoken answer. Searching every garment in one
-    // call means a turn needs only search -> filter -> reply.
+    model: groq(activeModelId),
+    system: systemPrompt(await getCatalogueContext(), context),
+    messages: await convertToModelMessages(recentMessages, { tools }),
     stopWhen: isStepCount(4),
+    // Avoid hammering a 429 three times in a row; switch to fallback model instead.
+    maxRetries: 1,
     tools,
+    onError: ({ error }) => {
+      if (!usingFallback && isRateLimitError(error)) {
+        primaryRateLimitedUntil = Date.now() + parseRetryAfterMs(error);
+      }
+    },
   });
 
-  return result.toUIMessageStreamResponse();
+  return result.toUIMessageStreamResponse({
+    onError: (error) => {
+      if (isRateLimitError(error)) {
+        if (!usingFallback) {
+          primaryRateLimitedUntil = Date.now() + parseRetryAfterMs(error);
+          return "The stylist hit a brief free-tier speed limit. Tap Retry to continue immediately on our backup model.";
+        }
+        return "The stylist is momentarily at capacity on the free tier. Please try again in a few seconds.";
+      }
+      return "Something went wrong while answering. Please try again.";
+    },
+  });
 }
